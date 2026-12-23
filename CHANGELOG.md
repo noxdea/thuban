@@ -11,6 +11,8 @@
 - Replace colliding files and directories when staging, and keep nested repositories out of stashes
 - Reject branch names that collide with packed branches, and remove the empty directories of deleted branches
 - Reject reftable repositories, which were misread
+- Push repositories that contain submodules
+- Speed up blame, merge-base, tree writing, status, and staging, and push only objects the remote lacks
 
 ## 0.6.0 - 2026-09-17
 

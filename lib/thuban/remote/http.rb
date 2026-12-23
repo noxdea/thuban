@@ -124,6 +124,7 @@ module Thuban
 
           lines << packet
         end
+        @shallow_remote = lines.any? { |line| line.start_with?("shallow ") }
         payload, capabilities = lines.first.split("\0", 2)
         lines[0] = payload
         @capabilities = capabilities.to_s.chomp.split(" ")

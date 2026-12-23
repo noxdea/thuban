@@ -126,7 +126,8 @@ module Thuban
     end
 
     def blob(path, reference: "HEAD")
-      entry = tree(reference)[path]
+      revision = commit(reference)
+      entry = revision && tree_entry(revision.tree, path)
       entry && entry.mode != 0o160000 ? odb.read(entry.oid).last : nil
     end
 
@@ -348,6 +349,24 @@ module Thuban
         end
       end
       result
+    end
+
+    # Finds one file by reading only the trees on the way to it.
+    def tree_entry(oid, path)
+      *directories, file = path.b.split("/", -1)
+      return unless file
+
+      directories.each do |directory|
+        oid = tree_child(oid, directory) { |mode| mode == 0o40000 }&.last
+        return unless oid
+      end
+      mode, object = tree_child(oid, file) { |found| found != 0o40000 }
+      mode && TreeEntry.new(path: path, oid: object, mode: mode)
+    end
+
+    def tree_child(oid, wanted)
+      each_tree_entry(oid) { |mode, name, object| return [mode, object] if name == wanted && yield(mode) }
+      nil
     end
 
     def each_tree_entry(oid)

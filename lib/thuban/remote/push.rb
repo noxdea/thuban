@@ -101,52 +101,61 @@ module Thuban
         [status, ("side-band-64k" if advertised.include?("side-band-64k")), ("atomic" if atomic)].compact
       end
 
+      # Selects the new commits and the parts of their trees that the remote's history lacks.
       def push_objects(repository, new_oids, advertised)
-        excluded = advertised.flat_map { |ref| [ref.oid, ref.peeled] }.compact.to_h { |oid| [oid, true] }
-        seen = {}
+        odb = repository.odb
+        known = advertised.flat_map { |ref| [ref.oid, ref.peeled] }.compact.uniq.select { |oid| odb.exist?(oid) }
+        seen = known.to_h { |oid| [oid, true] }
+        seen[ZERO_OID] = true
         objects = []
-        pending = new_oids.reject { |oid| oid == ZERO_OID }
-        until pending.empty?
-          ensure_open
-          oid = pending.pop
-          next if seen[oid] || excluded[oid]
-
-          seen[oid] = true
-          type, data = repository.odb.read(oid)
-          objects << [type, data]
-          pending.concat(referenced_oids(type, data))
+        commits = []
+        trees = []
+        new_oids.each do |oid|
+          until seen[oid]
+            seen[oid] = true
+            type, data = odb.read(oid)
+            commits << oid if type == "commit"
+            trees << oid if type == "tree"
+            objects << [type, data] if %w[tag blob].include?(type)
+            oid = Protocol.validate_oid(data[/\Aobject ([0-9a-f]{40})\n/, 1]) if type == "tag"
+          end
+        end
+        known_commits = known.select { |oid| odb.type(oid) == "commit" }
+        # A shallow remote holds its own tips but perhaps not their ancestors.
+        added, boundary = repository.send(:commits_between, @shallow_remote ? [] : known_commits, commits)
+        if @shallow_remote
+          added = added.reject { |commit| known_commits.include?(commit.oid) }
+          boundary = known_commits.map { |oid| repository.commit(oid) }
+        end
+        sent = {}
+        boundary.each { |commit| each_tree_object(repository, commit.tree, sent) {} }
+        added.each { |commit| objects << odb.read(commit.oid) }
+        (trees + added.map(&:tree)).each do |tree|
+          each_tree_object(repository, tree, sent) do |oid|
+            ensure_open
+            objects << odb.read(oid)
+          end
         end
         objects
       end
 
-      def referenced_oids(type, data)
-        case type
-        when "commit"
-          data.split("\n\n", 2).first.lines.filter_map do |line|
-            oid = line[/\A(?:tree|parent) ([0-9a-f]{40})\n?\z/, 1]
-            oid && Protocol.validate_oid(oid)
+      # Yields each tree and blob not seen yet. A submodule's commit belongs to another repository.
+      def each_tree_object(repository, root, seen)
+        pending = [root]
+        until pending.empty?
+          tree = pending.pop
+          next if seen[tree]
+
+          seen[tree] = true
+          yield tree
+          repository.send(:each_tree_entry, tree) do |mode, _, oid|
+            next if mode == 0o160000 || seen[oid]
+            next pending << oid if mode == 0o40000
+
+            seen[oid] = true
+            yield oid
           end
-        when "tag"
-          oid = data[/\Aobject ([0-9a-f]{40})\n/, 1]
-          oid ? [Protocol.validate_oid(oid)] : []
-        when "tree"
-          tree_oids(data)
-        else
-          []
         end
-      end
-
-      def tree_oids(data)
-        result = []
-        offset = 0
-        while offset < data.bytesize
-          ending = data.index("\0", offset)
-          raise CorruptObject, "invalid tree object" unless ending && ending + 21 <= data.bytesize
-
-          result << data.byteslice(ending + 1, 20).unpack1("H*")
-          offset = ending + 21
-        end
-        result
       end
 
       def parse_push_response(body, updates, capabilities)

@@ -306,6 +306,51 @@ class RemotePushTest < Minitest::Test
     assert_equal :closed, events.last
   end
 
+  def test_sends_only_the_objects_the_remote_lacks
+    8.times { |number| File.binwrite(File.join(@source, "kept#{number}.txt"), "kept #{number}\n") }
+    commit("base\n", "Base")
+    git_in(@source, "push", "-q", @remote, "main")
+    commit("second\n", "Second")
+    commit("third\n", "Third")
+    git_in(@source, "tag", "-a", "-m", "One", "v1")
+    totals = []
+    connection = Thuban::Remote.open(@remote)
+    tag = git_in(@source, "rev-parse", "v1").strip
+    connection.push(@repository, [["refs/heads/main", nil, @repository.head], ["refs/tags/v1", nil, tag]]) { |progress| totals << progress.total }
+
+    assert_equal 7, totals.compact.max # one tag, and a commit, a tree and a blob twice
+    assert_equal tag, git_in(@remote, "rev-parse", "refs/tags/v1").strip
+    assert_git_fsck(@remote)
+  ensure
+    connection&.close
+  end
+
+  def test_pushes_older_history_to_a_shallow_remote
+    commit("second\n", "Second")
+    commit("third\n", "Third")
+    shallow = File.join(@directory, "shallow.git")
+    git_in(@directory, "clone", "-q", "--bare", "--depth", "1", file_url(@source), shallow)
+    second = git_in(@source, "rev-parse", "HEAD~1").strip
+    connection = Thuban::Remote.open(shallow)
+
+    connection.push(@repository, [["refs/heads/older", nil, second]])
+    assert_equal @first, git_in(shallow, "rev-parse", "refs/heads/older~1").strip
+    assert_git_fsck(shallow)
+  ensure
+    connection&.close
+  end
+
+  def test_pushes_a_submodule_reference_without_its_commit
+    git_in(@source, "update-index", "--add", "--cacheinfo", "160000,#{"1" * 40},module")
+    git_in(@source, "commit", "-qm", "Add module")
+    connection = Thuban::Remote.open(@remote)
+
+    connection.push(@repository, [["refs/heads/main", nil, @repository.head]])
+    assert_equal @repository.head, git_in(@remote, "rev-parse", "main").strip
+  ensure
+    connection&.close
+  end
+
   private
 
   def commit(contents, message)

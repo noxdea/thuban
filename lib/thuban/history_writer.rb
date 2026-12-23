@@ -2,6 +2,9 @@
 
 module Thuban
   class Repository
+    LEFT, RIGHT, BEHIND, SHARED = 1, 2, 4, 8
+    private_constant :LEFT, :RIGHT, :BEHIND, :SHARED
+
     def each_commit(reference = "HEAD", limit:)
       raise ArgumentError, "limit must be a positive integer" unless limit.is_a?(Integer) && limit.positive?
       return enum_for(__method__, reference, limit: limit) unless block_given?
@@ -16,16 +19,10 @@ module Thuban
     def merge_base(a, b)
       left = require_commit(a).oid
       right = require_commit(b).oid
-      ancestors = {}
-      walk_commits(left) { |oid| ancestors[oid] = true }
-      common = []
-      walk_commits(right) { |oid| common << oid if ancestors[oid] }
-      common_set = common.to_h { |oid| [oid, true] }
-      inferior = {}
-      common.each do |oid|
-        require_commit(oid).parents.each { |parent| inferior[parent] = true if common_set[parent] }
-      end
-      common.find { |oid| !inferior[oid] }
+      marks = paint_history([left], [right]) { |mark| (mark & BEHIND).zero? }
+      common = marks.keys.select { |oid| marks[oid] == LEFT | RIGHT | SHARED }
+      common = common.reject { |oid| common.any? { |other| other != oid && ancestor?(oid, other) } }
+      common.max_by { |oid| commit_time(commit(oid)) }
     end
 
     def reset(oid, mode: :mixed)
@@ -65,6 +62,48 @@ module Thuban
 
     def require_commit(reference)
       commit(reference) || raise(ArgumentError, "unknown commit: #{reference}")
+    end
+
+    # The commits reachable from tips but not from known, and the known commits they build on.
+    def commits_between(known, tips)
+      marks = paint_history(tips, known) { |mark| mark == LEFT }
+      added = marks.keys.select { |oid| marks[oid] == LEFT }.map { |oid| commit(oid) }
+      boundary = added.flat_map(&:parents).uniq.reject { |oid| marks[oid] == LEFT }.map { |oid| commit(oid) }
+      [added, boundary]
+    end
+
+    # Marks what each side reaches, newest first, for as long as the block accepts a waiting mark.
+    # SHARED commits are reached from both sides. BEHIND ones are also behind another shared commit.
+    def paint_history(left, right)
+      marks = Hash.new(0)
+      queue = []
+      add = lambda do |oid, mark|
+        next if marks[oid] & mark == mark
+
+        marks[oid] |= mark
+        revision = require_commit(oid)
+        date = commit_time(revision)
+        queue.insert(queue.bsearch_index { |queued, _| queued > date } || queue.length, [date, revision])
+      end
+      left.each { |oid| add.call(oid, LEFT) }
+      right.each { |oid| add.call(oid, RIGHT) }
+      while queue.any? { |_, revision| yield marks[revision.oid] }
+        revision = queue.pop.last
+        mark = marks[revision.oid] & ~SHARED
+        if mark & (LEFT | RIGHT) == LEFT | RIGHT
+          marks[revision.oid] |= SHARED
+          mark |= BEHIND
+        end
+        revision.parents.each { |oid| add.call(oid, mark) }
+      end
+      marks
+    end
+
+    def commit_time(revision) = revision.committer.to_s.b[/> (-?\d+) [+-]\d+\z/n, 1].to_i
+
+    def ancestor?(oid, descendant)
+      walk_commits(descendant) { |visited, _| return true if visited == oid }
+      false
     end
 
     def walk_commits(start, limit: nil)
