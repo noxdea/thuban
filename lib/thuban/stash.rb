@@ -9,14 +9,14 @@ module Thuban
       raise ArgumentError, "cannot stash unresolved conflicts" unless current_index.conflicts.empty?
 
       changes = status
-      untracked = changes.select { |entry| entry.index == "?" }.map(&:path)
+      untracked = changes.select { |entry| entry.index == "?" }.map(&:path).reject { |path| path.end_with?("/") }
       return nil unless changes.any? { |entry| entry.index != "?" } || (include_untracked && !untracked.empty?)
 
       identity = operation_signature
       description = "#{current_head[0, 7]} #{require_commit(current_head).message.lines.first.to_s.strip}"
       location = branch || "(no branch)"
       stash_message = message ? "On #{location}: #{message}" : "WIP on #{location}: #{description}"
-      index_tree = write_tree_from_entries(current_index.entries)
+      index_tree = write_tree_from_entries(committable_entries(current_index))
       index_commit = write_commit(tree: index_tree, parents: [current_head], author: identity,
         message: "index on #{location}: #{description}")
       parents = [current_head, index_commit]

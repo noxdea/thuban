@@ -28,7 +28,9 @@ module Thuban
       common = File.join(git_dir, "commondir")
       @common_dir = File.file?(common) ? File.expand_path(File.read(common).strip, git_dir) : git_dir
       config = File.join(common_dir, "config")
-      raise ArgumentError, "SHA-256 repositories are not supported" if File.file?(config) && File.read(config).match?(/objectformat\s*=\s*sha256/i)
+      extensions = Config.parse(File.file?(config) ? File.binread(config) : "")
+      raise ArgumentError, "SHA-256 repositories are not supported" if extensions["extensions.objectFormat"].to_s.casecmp?("sha256")
+      raise ArgumentError, "reftable repositories are not supported" if extensions["extensions.refStorage"].to_s.casecmp?("reftable")
       @odb = ObjectDatabase.new(File.join(common_dir, "objects"))
     end
 
@@ -40,8 +42,10 @@ module Thuban
       current_signature(role, fallback: false)
     end
 
+    def config = Config.load(git_dir: git_dir, common_dir: common_dir)
+
     def filemode?
-      !%w[false no off 0].include?(git_config_value("core", "filemode").to_s.downcase)
+      config.bool("core.fileMode", true)
     end
 
     def branch
@@ -148,7 +152,7 @@ module Thuban
 
     def worktree_path(path, replacing: [])
       raise ArgumentError, "bare repository has no worktree" unless root
-      raise ArgumentError, "unsafe worktree path" if path.empty? || path.start_with?("/") || path.split("/").any? { |part| ["..", ".git", ""].include?(part) }
+      raise ArgumentError, "unsafe worktree path" if path.empty? || path.start_with?("/") || path.b.split("/").any? { |part| ["..", ".git", ""].include?(part) }
       absolute = File.expand_path(path, root)
       raise ArgumentError, "path outside worktree" unless absolute.start_with?(root + "/")
       parent = File.dirname(absolute)
@@ -267,25 +271,20 @@ module Thuban
       when :committer then "GIT_COMMITTER"
       else raise ArgumentError, "role must be :author or :committer"
       end
-      name = ENV["#{prefix}_NAME"] || git_config_value("user", "name")
-      email = ENV["#{prefix}_EMAIL"] || git_config_value("user", "email")
+      configured = config
+      name = ENV["#{prefix}_NAME"] || configured["user.name"]
+      email = ENV["#{prefix}_EMAIL"] || configured["user.email"]
       if fallback
         name ||= ENV["USER"] || "unknown"
         email ||= "unknown@localhost"
       end
-      missing = {name: name, email: email}.filter_map { |key, value| key if value.nil? || value.empty? }
+      missing = {name: name, email: email}.filter_map { |key, value| key unless value.is_a?(String) && !value.empty? }
       raise ArgumentError, "Git #{role} identity is missing #{missing.join(' and ')}" unless missing.empty?
 
       now = Time.now
       value = Signature.new(name: name, email: email, time: now, offset: now.utc_offset)
       format_signature(value)
       value
-    end
-
-    def git_config_value(section, key)
-      files = IgnoreMatcher.send(:git_config_files, root || common_dir)
-      files << File.join(common_dir, "config") unless root
-      files.uniq.filter_map { |path| IgnoreMatcher.send(:config_value, path, section, key) }.last
     end
 
     def prune_empty_directories(paths)

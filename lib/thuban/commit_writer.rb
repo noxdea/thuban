@@ -6,7 +6,7 @@ module Thuban
       current = index
       raise ArgumentError, "cannot write a tree with unresolved conflicts" unless current.conflicts.empty?
 
-      write_tree_from_entries(current.entries)
+      write_tree_from_entries(committable_entries(current))
     end
 
     def commit!(message:, author:, committer: nil, amend: false)
@@ -29,6 +29,9 @@ module Thuban
     end
 
     private
+
+    # An intent-to-add entry only announces a path; Git leaves it out of trees.
+    def committable_entries(index) = index.entries.reject(&:intent_to_add?)
 
     def write_tree_from_entries(entries)
       root = {}

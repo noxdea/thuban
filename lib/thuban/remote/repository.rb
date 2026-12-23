@@ -170,24 +170,14 @@ module Thuban
     end
 
     def remote_settings
-      result = {}
-      current = nil
-      File.foreach(File.join(common_dir, "config"), encoding: "UTF-8") do |line|
-        stripped = line.strip
-        if (match = stripped.match(/\A\[remote\s+"([^"\r\n]+)"\]\z/i))
-          current = match[1]
-          result[current] ||= {fetch: [], push: []}
-        elsif stripped.start_with?("[")
-          current = nil
-        elsif current && (match = stripped.match(/\A(url|pushurl|fetch|push)\s*=\s*(.*)\z/i))
-          key = match[1].downcase.to_sym
-          value = IgnoreMatcher.send(:parse_config_value, match[2])
-          %i[fetch push].include?(key) ? result[current][key] << value : result[current][key] = value
-        end
+      config.each_with_object({}) do |(key, value), result|
+        name, setting = key.match(/\Aremote\.(.+)\.(url|pushurl|fetch|push)\z/m)&.captures
+        next unless name && value.is_a?(String)
+
+        settings = result[name] ||= {fetch: [], push: []}
+        setting = setting.to_sym
+        settings.key?(setting) && settings[setting].is_a?(Array) ? settings[setting] << value : settings[setting] = value
       end
-      result
-    rescue Errno::ENOENT, Errno::EACCES
-      {}
     end
 
     def record_promisor(remote, filter)

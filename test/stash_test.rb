@@ -204,6 +204,22 @@ class StashTest < Minitest::Test
     assert_equal ["stash@{0}: WIP on main: #{@head[0, 7]} Initial files"], git("stash", "list").lines.map(&:chomp)
   end
 
+  def test_leaves_a_nested_repository_and_an_announced_file_alone
+    nested = File.join(@directory, "nested")
+    Dir.mkdir(nested)
+    git("init", "-q", nested)
+    write("nested/inside.txt", "inside\n")
+    write("announced.txt", "announced\n")
+    git("add", "-N", "announced.txt")
+    write("untracked.txt", "untracked\n")
+
+    @repository.stash_push(include_untracked: true)
+    assert_equal "inside\n", File.binread(File.join(nested, "inside.txt"))
+    refute File.exist?(File.join(@directory, "untracked.txt"))
+    refute_includes git("ls-tree", "-r", "--name-only", "stash^2").lines.map(&:chomp), "announced.txt"
+    git("fsck", "--strict")
+  end
+
   private
 
   def path(relative) = File.join(@directory, relative)

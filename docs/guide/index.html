@@ -103,7 +103,7 @@ end</code></pre>
 
       <section id="status">
         <h2>Inspect status and line history</h2>
-        <p>Each status entry has a <code>path</code>, an <code>index</code> column, a <code>worktree</code> column, and their combined <code>code</code>. Clean files are omitted. Status honors <code>core.filemode</code>; <code>repo.filemode?</code> returns the effective setting.</p>
+        <p>Each status entry has a <code>path</code>, an <code>index</code> column, a <code>worktree</code> column, and their combined <code>code</code>. Clean files are omitted. Status honors <code>core.filemode</code>; <code>repo.filemode?</code> returns the effective setting. A nested repository that is not a submodule appears once, as an untracked path that ends in <code>/</code>. Status does not apply <code>core.autocrlf</code> or <code>.gitattributes</code> conversions.</p>
         <div class="table-scroll">
           <table>
             <caption>Common status codes</caption>
@@ -354,7 +354,12 @@ ignore.ignored?("build", directory: true)
 
 ignore = Thuban::IgnoreMatcher.load(repo.root,
   extra_files: [".customignore"], global: false)</code></pre>
-        <p><code>extra_files:</code> accepts root-relative or absolute paths and applies them last. <code>global: false</code> skips <code>core.excludesFile</code> and the default global ignore file. Configuration is read from system, XDG, home, repository, and enabled worktree files. Included configs, line continuations, and command-scoped overrides are not evaluated.</p>
+        <p><code>extra_files:</code> accepts root-relative or absolute paths and applies them last. <code>global: false</code> skips <code>core.excludesFile</code> and the default global ignore file. Status ignores <code>.ignore</code> files and lists what Git lists.</p>
+        <p>Configuration is read from system, XDG, home, repository, and enabled worktree files, their includes, and the <code>GIT_CONFIG_COUNT</code> variables. <code>repo.config</code> returns a snapshot of it:</p>
+        <pre><code class="language-ruby">config = repo.config
+config["user.name"]                    # Last value, or nil
+config.values("remote.origin.fetch")   # Every value
+config.bool("core.ignorecase")</code></pre>
       </section>
 
       <section id="limits">

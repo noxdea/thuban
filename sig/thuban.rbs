@@ -124,6 +124,22 @@ module Thuban
     def self.new: (name: String, email: String, ?time: Time | Integer, ?offset: String | Integer?) -> instance
   end
 
+  class Config
+    include Enumerable[[String, String | true]]
+    MAX_INCLUDE_DEPTH: Integer
+    MAX_FILE_SIZE: Integer
+    def self.load: (?git_dir: String?, ?common_dir: String?) -> Config
+    def self.parse: (String source) -> Config
+    def self.normalize_key: (String key) -> String
+    def self.config_home: () -> String
+    def initialize: (Array[[String, String | true]] entries) -> void
+    def each: () -> Enumerator[[String, String | true], untyped]
+            | () { ([String, String | true]) -> void } -> untyped
+    def []: (String key) -> (String | true | nil)
+    def values: (String key) -> Array[String | true]
+    def bool: (String key, ?bool default) -> bool
+  end
+
   class IgnoreMatcher
     class Rule < Struct[untyped]
       attr_accessor base: String
@@ -133,9 +149,10 @@ module Thuban
       def self.new: (?base: String, ?expression: Regexp, ?negated: bool, ?directory: bool) -> instance
     end
     def self.load: (String root, ?extra_files: Array[String], ?global: bool) -> IgnoreMatcher
-    def initialize: (?Array[Rule] rules) -> void
+    def initialize: (?Array[Rule] rules, ?ignore_case: bool) -> void
     def add: (String source, ?base: String) -> IgnoreMatcher
     def ignored?: (String path, ?directory: bool) -> bool
+    def entry_ignored?: (String path, directory: bool) -> bool
   end
 
   class Repository
@@ -149,6 +166,7 @@ module Thuban
     def head: () -> String?
     def branch: () -> String?
     def signature: (?role: :author | :committer) -> Signature
+    def config: () -> Config
     def filemode?: () -> bool
     def refs: () -> Hash[String, String?]
     def branches: () -> Array[String]
@@ -243,6 +261,9 @@ module Thuban
       attr_accessor flags: Integer?
       attr_accessor extended_flags: Integer?
       def self.new: (path: String, oid: String, mode: Integer, size: Integer, mtime: Integer, mtime_nsec: Integer, ctime: Integer, ctime_nsec: Integer, dev: Integer, ino: Integer, uid: Integer, gid: Integer, stage: Integer, ?flags: Integer?, ?extended_flags: Integer?) -> instance
+      def assume_unchanged?: () -> bool
+      def skip_worktree?: () -> bool
+      def intent_to_add?: () -> bool
     end
     attr_reader entries: Array[Entry]
     attr_reader extensions: Array[String]

@@ -7,6 +7,8 @@ require "find"
 require "tempfile"
 require "porrima"
 
+require_relative "thuban/corrupt_object"
+require_relative "thuban/config"
 require_relative "thuban/ignore_matcher"
 require_relative "thuban/worktree_files"
 require_relative "thuban/object_database"

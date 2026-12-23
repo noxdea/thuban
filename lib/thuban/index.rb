@@ -5,7 +5,11 @@ require "digest/sha1"
 module Thuban
   class Index
     Entry = Struct.new(:path, :oid, :mode, :size, :mtime, :mtime_nsec, :ctime, :ctime_nsec,
-      :dev, :ino, :uid, :gid, :stage, :flags, :extended_flags, keyword_init: true)
+      :dev, :ino, :uid, :gid, :stage, :flags, :extended_flags, keyword_init: true) do
+      def assume_unchanged? = (flags.to_i & 0x8000).positive?
+      def skip_worktree? = (extended_flags.to_i & 0x4000).positive?
+      def intent_to_add? = (extended_flags.to_i & 0x2000).positive?
+    end
     include Enumerable
     attr_reader :entries, :extensions, :version, :path
 

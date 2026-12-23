@@ -268,4 +268,77 @@ class RepositoryTest < Minitest::Test
     previous.each { |key, value| value ? ENV[key] = value : ENV.delete(key) }
   end
 
+
+  def test_status_survives_a_tracked_path_that_is_not_utf8
+    blob = git("rev-parse", "HEAD:text.txt").strip
+    git("update-index", "-z", "--index-info", input: "100644 #{blob}\tcaf\xE9/x\0".b)
+
+    status = @repository.status
+    assert_equal [["caf\xE9/x".b, "A"]], status.map { |entry| [entry.path.b, entry.index] }
+  end
+
+  def test_status_honors_index_entry_flags
+    %w[assumed.txt skipped.txt].each { |path| write(path, "old\n") }
+    git("add", ".")
+    git("commit", "-qm", "Add")
+    git("update-index", "--assume-unchanged", "assumed.txt")
+    git("update-index", "--skip-worktree", "skipped.txt")
+    %w[assumed.txt skipped.txt].each { |path| write(path, "new\n") }
+    write("announced.txt", "later\n")
+    git("add", "-N", "announced.txt")
+
+    assert_git_status
+    assert_equal [["announced.txt", " A"]], @repository.status.map { |entry| [entry.path, entry.code] }
+    assert_equal git("rev-parse", "HEAD^{tree}").strip, @repository.write_tree_from_index
+  end
+
+  def test_status_lists_a_nested_repository_once
+    nested = File.join(@directory, "nested")
+    write("nested/inside.txt", "inside\n")
+    assert_git_status
+    git("init", "-q", nested)
+    write("nested/deep/inside.txt", "inside\n")
+
+    assert_git_status
+    assert_equal ["nested/"], @repository.status.map(&:path)
+  end
+
+  def test_status_of_a_submodule_that_is_not_checked_out
+    git("update-index", "--add", "--cacheinfo", "160000,#{@first},module")
+    git("commit", "-qm", "Add module")
+    FileUtils.mkdir_p(File.join(@directory, "module"))
+
+    assert_git_status
+    assert_empty @repository.status
+  end
+
+  def test_status_when_files_and_directories_trade_places
+    write("a", "a\n")
+    write("b/c", "c\n")
+    git("add", ".")
+    git("commit", "-qm", "Add")
+    File.unlink(File.join(@directory, "a"))
+    FileUtils.rm_r(File.join(@directory, "b"))
+    write("a/x", "x\n")
+    write("b", "b\n")
+
+    assert_git_status
+  end
+
+  def test_status_follows_only_the_ignore_files_git_reads
+    write(".ignore", "hidden.txt\n")
+    write("hidden.txt", "text\n")
+    write(".gitignore", "\xEF\xBB\xBFbom.txt\ncaf\xE9\n[[:digit:]]*.log\n".b)
+    %w[bom.txt 1a.log a1.log].each { |path| write(path, "text\n") }
+    assert_git_status
+
+    git("config", "core.ignoreCase", "true")
+    write("BOM.TXT", "text\n")
+    assert_git_status
+  end
+
+  def assert_git_status
+    expected = git("status", "--porcelain=v1", "-z", "-uall", "--no-renames").force_encoding("UTF-8").split("\0")
+    assert_equal expected.sort, @repository.status.map { |entry| "#{entry.code} #{entry.path}" }.sort
+  end
 end

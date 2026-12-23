@@ -2,6 +2,8 @@
 
 module Thuban
   class IgnoreMatcher
+    CHARACTER_CLASSES = %w[alnum alpha blank cntrl digit graph lower print punct space upper xdigit].freeze
+    private_constant :CHARACTER_CLASSES
     Rule = Struct.new(:base, :expression, :negated, :directory, keyword_init: true)
 
     def self.load(root, extra_files: [], global: true)
@@ -9,9 +11,7 @@ module Thuban
       raise ArgumentError, "ignore root must be a directory" unless File.directory?(root)
 
       extra_files = Array(extra_files)
-      matcher = new
-      matcher = add_file(matcher, global_ignore_file(root)) if global
-      matcher = add_file(matcher, repository_exclude_file(root))
+      matcher = base(root, global: global)
       matcher = discover(root, "", matcher, prune: extra_files.empty?)
       extra_files.each do |file|
         absolute = File.expand_path(file, root)
@@ -22,56 +22,72 @@ module Thuban
       matcher
     end
 
-    def initialize(rules = [])
+    # A pattern with a slash is matched like a path, byte by byte. Nil means it can never match.
+    def self.glob_expression(pattern, prefix: "\\A", ignore_case: false)
+      source = glob(pattern.b)
+      source && Regexp.new("#{prefix}#{source}\\z".b,
+        Regexp::NOENCODING | Regexp::MULTILINE | (ignore_case ? Regexp::IGNORECASE : 0))
+    end
+
+    def initialize(rules = [], ignore_case: false)
       @rules = rules.freeze
+      @ignore_case = ignore_case
+      @candidates = rules.reverse.map { |rule| [rule, rule.base.empty? ? "".b : "#{rule.base}/".b] }.freeze
     end
 
     def add(source, base: "")
-      rules = source.lines.filter_map do |line|
+      rules = source.b.delete_prefix("\xEF\xBB\xBF".b).lines.filter_map do |line|
         line = line.delete_suffix("\n").delete_suffix("\r")
-        line = line.sub(/(?<!\\)(?:\\\\)*\K +\z/, "")
+        line = line.sub(/(?<!\\)(?:\\\\)*\K +\z/n, "")
         next if line.empty? || line.start_with?("#")
 
         negated = line.start_with?("!")
         line = line[1..] if negated
         directory = line.end_with?("/")
         line = line.delete_suffix("/") if directory
-        anchored = line.start_with?("/") || line.include?("/")
+        anchored = line.include?("/")
         line = line.delete_prefix("/")
         next if line.empty?
 
-        expression = Regexp.new((anchored ? "\\A" : "(?:\\A|/)") + glob(line) + "\\z")
-        Rule.new(base: base.delete_suffix("/"), expression: expression, negated: negated, directory: directory)
-      rescue RegexpError
-        nil
+        expression = self.class.glob_expression(line, prefix: anchored ? "\\A" : "(?:\\A|/)", ignore_case: @ignore_case)
+        Rule.new(base: base.delete_suffix("/"), expression: expression, negated: negated, directory: directory) if expression
       end
-      self.class.new(@rules + rules)
+      self.class.new(@rules + rules, ignore_case: @ignore_case)
     end
 
     def ignored?(path, directory: false)
-      parts = path.to_s.sub(%r{\A\./}, "").delete_suffix("/").split("/")
-      parts.each_index do |index|
-        candidate = parts[0..index].join("/")
-        candidate_directory = index < parts.length - 1 || directory
-        ignored = false
-        @rules.each do |rule|
-          next if rule.directory && !candidate_directory
-          next unless rule.base.empty? || candidate.start_with?(rule.base + "/")
-
-          local = rule.base.empty? ? candidate : candidate[(rule.base.length + 1)..]
-          ignored = !rule.negated if rule.expression.match?(local)
-        end
-        return true if ignored
+      parts = path.to_s.b.sub(%r{\A\./}n, "").delete_suffix("/").split("/")
+      parts.each_index.any? do |index|
+        entry_ignored?(parts[0..index].join("/"), directory: index < parts.length - 1 || directory)
       end
-      false
+    end
+
+    # Judges one entry whose parent directories are known not to be ignored.
+    def entry_ignored?(path, directory:)
+      path = path.b
+      rule, = @candidates.find do |rule, base|
+        next if rule.directory && !directory
+
+        path.start_with?(base) && rule.expression.match?(base.empty? ? path : path.byteslice(base.bytesize..))
+      end
+      rule ? !rule.negated : false
     end
 
     class << self
-      private
+      # Rules that apply to the whole worktree, before any file inside it is read.
+      def base(root, global: true)
+        git_dir, common_dir = repository_git_dirs(root)
+        config = Config.load(git_dir: git_dir, common_dir: common_dir)
+        matcher = new(ignore_case: config.bool("core.ignoreCase"))
+        matcher = add_file(matcher, global_ignore_file(root, config)) if global
+        common_dir ? add_file(matcher, File.join(common_dir, "info", "exclude")) : matcher
+      end
 
       def add_file(matcher, path, base = "")
-        path && File.file?(path) ? matcher.add(File.read(path, encoding: "UTF-8"), base: base) : matcher
+        File.file?(path) ? matcher.add(File.binread(path), base: base) : matcher
       end
+
+      private
 
       def discover(root, directory, matcher, prune:)
         %w[.gitignore .ignore].each do |name|
@@ -90,86 +106,11 @@ module Thuban
         matcher
       end
 
-      def global_ignore_file(root)
-        configured = git_config_files(root).filter_map { |path| excludes_file_from(path) }.last
-        return File.expand_path(configured, root) if configured
+      def global_ignore_file(root, config)
+        configured = config["core.excludesFile"]
+        return File.expand_path(configured, root) if configured.is_a?(String)
 
-        File.join(xdg_config_home, "git", "ignore")
-      end
-
-      def git_config_files(root)
-        files = []
-        files << (ENV["GIT_CONFIG_SYSTEM"] || "/etc/gitconfig") unless ENV["GIT_CONFIG_NOSYSTEM"]
-        if ENV["GIT_CONFIG_GLOBAL"]
-          files << ENV["GIT_CONFIG_GLOBAL"]
-        else
-          files << File.join(xdg_config_home, "git", "config") << File.join(Dir.home, ".gitconfig")
-        end
-        if (git_dirs = repository_git_dirs(root))
-          worktree_dir, common_dir = git_dirs
-          common_config = File.join(common_dir, "config")
-          files << common_config
-          files << File.join(worktree_dir, "config.worktree") if worktree_config?(common_config)
-        end
-        files
-      end
-
-      def excludes_file_from(path) = config_value(path, "core", "excludesfile")
-
-      def worktree_config?(path)
-        %w[true yes on 1].include?(config_value(path, "extensions", "worktreeconfig").to_s.downcase)
-      end
-
-      def config_value(path, wanted_section, wanted_key)
-        section = nil
-        value = nil
-        File.foreach(path, encoding: "UTF-8") do |line|
-          line = line.strip
-          next if line.empty? || line.start_with?("#", ";")
-
-          if (match = line.match(/\A\[\s*([^\s\]"]+)\s*\]\z/))
-            section = match[1].downcase
-          elsif section == wanted_section && (match = line.match(/\A#{Regexp.escape(wanted_key)}\s*=\s*(.*)\z/i))
-            value = parse_config_value(match[1])
-          end
-        end
-        value
-      rescue Errno::ENOENT, Errno::EACCES
-        nil
-      end
-
-      def parse_config_value(source)
-        escapes = {"n" => "\n", "t" => "\t", "b" => "\b", "\\" => "\\", "\"" => "\""}
-        value = +""
-        significant = 0
-        quoted = escaped = false
-        source.each_char do |character|
-          if escaped
-            value << escapes.fetch(character, character)
-            significant = value.length
-            escaped = false
-          elsif character == "\\"
-            escaped = true
-          elsif character == "\""
-            quoted = !quoted
-          elsif !quoted && ["#", ";"].include?(character)
-            break
-          else
-            value << character
-            significant = value.length if quoted || !character.match?(/\s/)
-          end
-        end
-        value[0, significant]
-      end
-
-      def xdg_config_home
-        value = ENV["XDG_CONFIG_HOME"]
-        !value || value.empty? ? File.join(Dir.home, ".config") : value
-      end
-
-      def repository_exclude_file(root)
-        git_dirs = repository_git_dirs(root)
-        File.join(git_dirs[1], "info", "exclude") if git_dirs
+        File.join(Config.config_home, "git", "ignore")
       end
 
       def repository_git_dirs(root)
@@ -186,67 +127,81 @@ module Thuban
         common_dir = File.file?(common) ? File.expand_path(File.read(common).strip, git_dir) : git_dir
         [git_dir, common_dir]
       end
-    end
 
-    private
+      def glob(pattern)
+        result = "".b
+        index = 0
+        while index < pattern.length
+          char = pattern[index]
+          case char
+          when "\\"
+            index += 1
+            return if index == pattern.length
 
-    def glob(pattern)
-      result = +""
-      index = 0
-      while index < pattern.length
-        char = pattern[index]
-        case char
-        when "\\"
-          index += 1
-          result << Regexp.escape(pattern[index] || "\\")
-        when "*"
-          finish = index
-          finish += 1 while pattern[finish + 1] == "*"
-          if finish > index && (index.zero? || pattern[index - 1] == "/") && (finish == pattern.length - 1 || pattern[finish + 1] == "/")
-            if pattern[finish + 1] == "/"
-              result << "(?:[^/]+/)*"
-              finish += 1
+            result << Regexp.escape(pattern[index])
+          when "*"
+            finish = index
+            finish += 1 while pattern[finish + 1] == "*"
+            if finish > index && (index.zero? || pattern[index - 1] == "/") && (finish == pattern.length - 1 || pattern[finish + 1] == "/")
+              if pattern[finish + 1] == "/"
+                result << "(?:[^/]+/)*"
+                finish += 1
+              else
+                result << ".*"
+              end
             else
-              result << ".*"
+              result << "[^/]*"
             end
-          else
-            result << "[^/]*"
-          end
-          index = finish
-        when "?"
-          result << "[^/]"
-        when "["
-          cursor = index + 1
-          cursor += 1 if ["!", "^"].include?(pattern[cursor])
-          cursor += 1 if pattern[cursor] == "]"
-          finish = nil
-          while cursor < pattern.length
-            if pattern[cursor, 2] == "[:" && (ending = pattern.index(":]", cursor + 2))
-              cursor = ending + 2
-              next
-            end
-            if pattern[cursor] == "]"
-              finish = cursor
-              break
-            end
-            cursor += pattern[cursor] == "\\" ? 2 : 1
-          end
-          if finish
-            content = pattern[(index + 1)...finish].sub(/\A!/, "^")
-            content = content.gsub(/(?<!\\)(.)-(.)/) { Regexp.last_match(1).ord > Regexp.last_match(2).ord ? Regexp.last_match(1) : Regexp.last_match(0) }
-            result << "(?!/)[#{content}]"
             index = finish
+          when "?"
+            result << "[^/]"
+          when "["
+            content, index = bracket(pattern, index + 1)
+            return unless content
+
+            result << content
           else
-            result << "\\["
+            result << Regexp.escape(char)
           end
-        else
-          result << Regexp.escape(char)
+          index += 1
         end
-        index += 1
+        result
       end
-      result
-    rescue RegexpError
-      Regexp.escape(pattern)
+
+      # Returns the expression for a bracket and the index of its closing "]".
+      def bracket(pattern, index)
+        negated = ["!", "^"].include?(pattern[index])
+        index += 1 if negated
+        first = index
+        members = []
+        until pattern[index] == "]" && index > first
+          return if index >= pattern.length
+
+          if pattern[index, 2] == "[:" && (name = pattern[index..][/\A\[:([^\]]*):\]/n, 1])
+            return unless CHARACTER_CLASSES.include?(name)
+
+            members << "[:#{name}:]"
+            index += name.length + 4
+            next
+          end
+          low, index = bracket_member(pattern, index)
+          high = low
+          high, index = bracket_member(pattern, index + 1) if pattern[index] == "-" && index + 1 < pattern.length && pattern[index + 1] != "]"
+          return unless low && high
+
+          # A reversed range still matches its first byte.
+          high = low if high.ord < low.ord
+          members << "#{escape_byte(low)}-#{escape_byte(high)}"
+        end
+        ["(?!/)[#{'^' if negated}#{members.join}]".b, index]
+      end
+
+      def bracket_member(pattern, index)
+        index += 1 if pattern[index] == "\\"
+        [pattern[index], index + 1]
+      end
+
+      def escape_byte(char) = format("\\x%02x", char.ord)
     end
   end
 end

@@ -141,7 +141,7 @@ class IgnoreMatcherTest < Minitest::Test
     end
 
     encoded = %q{"a\"b\\\\c\n\t\b#; " ; trailing comment}
-    assert_equal "a\"b\\c\n\t\b#; ", Thuban::IgnoreMatcher.send(:parse_config_value, encoded)
+    assert_equal "a\"b\\c\n\t\b#; ", Thuban::Config.parse("[a]\nb = #{encoded}")["a.b"]
   end
 
   def test_load_reads_dot_ignore_and_explicit_extra_files_last
