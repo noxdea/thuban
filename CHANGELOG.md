@@ -8,6 +8,8 @@
 - Match Git's status for nested repositories, submodules that are not checked out, intent-to-add, assume-unchanged, and skip-worktree entries, and stop hiding files listed in `.ignore`
 - Match Git's ignore rules for bracket expressions, `core.ignoreCase`, and patterns that are not UTF-8
 - Read paths, commit messages, and identities that are not ASCII, and honor the commit encoding header
+- Replace colliding files and directories when staging, and keep nested repositories out of stashes
+- Reject branch names that collide with packed branches, and remove the empty directories of deleted branches
 - Reject reftable repositories, which were misread
 
 ## 0.6.0 - 2026-09-17

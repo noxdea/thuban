@@ -202,6 +202,33 @@ class IndexWriterTest < Minitest::Test
     assert_equal "held", File.binread(index.path + ".lock")
   end
 
+
+  def test_staging_replaces_a_file_or_directory_of_the_same_name
+    blob = @repository.write_blob("text\n")
+    index = @repository.index
+    index.stage("tracked.txt/inside", blob, 0o100644)
+    index.stage("dir/one", blob, 0o100644)
+    index.stage("dir.txt", blob, 0o100644)
+    index.stage("dir", blob, 0o100644)
+    index.write
+
+    assert_equal %w[dir dir.txt tracked.txt/inside], git("ls-files").lines.map(&:chomp)
+    assert_equal git("write-tree").strip, @repository.write_tree_from_index
+  end
+
+  def test_drops_the_untracked_cache_when_a_path_stops_being_tracked
+    git("config", "core.untrackedCache", "true")
+    File.binwrite(File.join(@directory, "untracked.txt"), "text\n")
+    git("status", "--porcelain=v1")
+    assert_includes signatures(@repository.index), "UNTR"
+
+    index = @repository.index
+    index.remove("tracked.txt")
+    index.write
+    refute_includes signatures(@repository.index), "UNTR"
+    assert_equal ["?? tracked.txt", "?? untracked.txt", "D  tracked.txt"], git("status", "--porcelain=v1").lines.map(&:chomp).sort
+  end
+
   private
 
   def git(*arguments)

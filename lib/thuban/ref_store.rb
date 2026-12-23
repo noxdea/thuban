@@ -23,6 +23,7 @@ module Thuban
         raise RefLockError, "symbolic reference changed: #{name}" unless dereference(name) == target
         current = repository.resolve(target)
         verify_old_oid(name, current, old_oid)
+        make_room(target) unless current
         rollback = yield current if block_given?
         logs = [target, name].uniq.map { |reference| log_path(reference) }
         log_sizes = logs.to_h { |path| [path, File.file?(path) ? File.size(path) : nil] }
@@ -59,6 +60,7 @@ module Thuban
         File.unlink(ref_path(name)) if File.file?(ref_path(name)) || File.symlink?(ref_path(name))
         File.unlink(log_path(name)) if File.file?(log_path(name))
       end
+      [ref_path(name), log_path(name)].each { |path| prune_parents(path, name) }
       deleted
     end
 
@@ -222,6 +224,30 @@ module Thuban
       root
     end
 
+    # Git cannot store both "a" and "a/b". Directories left by deleted refs do not count.
+    def make_room(name)
+      packed = File.join(repository.common_dir, "packed-refs")
+      taken = File.file?(packed) && File.foreach(packed, mode: "rb").any? do |line|
+        other = line.start_with?("#", "^") ? nil : line.split(" ", 2)[1]&.strip
+        other && (other.start_with?("#{name}/".b) || name.b.start_with?("#{other}/")) && repository.resolve(other.force_encoding(Encoding::UTF_8))
+      end
+      raise ArgumentError, "reference conflicts with an existing one: #{name}" if taken
+
+      [ref_path(name), log_path(name)].each do |path|
+        next unless File.directory?(path)
+        Dir.glob("**/", base: path).sort_by { |child| -child.length }.each { |child| Dir.rmdir(File.join(path, child)) }
+        Dir.rmdir(path) if File.directory?(path)
+      end
+    rescue Errno::ENOTEMPTY, Errno::EEXIST
+      raise ArgumentError, "reference conflicts with an existing one: #{name}"
+    end
+
+    def prune_parents(path, name)
+      [name.count("/") - 2, 0].max.times { Dir.rmdir(path = File.dirname(path)) }
+    rescue SystemCallError
+      nil
+    end
+
     def rewrite_packed_refs(file, path, name)
       lines = File.readlines(path, mode: "rb")
       kept = []
@@ -231,7 +257,7 @@ module Thuban
           kept << line unless removing
           removing = false
         else
-          removing = line.split(" ", 2)[1]&.strip == name
+          removing = line.split(" ", 2)[1]&.strip == name.b
           kept << line unless removing
         end
       end

@@ -3,7 +3,7 @@
 module Thuban
   class Index
     WRITABLE_MODES = [0o100644, 0o100755, 0o120000, 0o160000].freeze
-    ENTRY_DEPENDENT_EXTENSIONS = %w[TREE EOIE IEOT].freeze
+    ENTRY_DEPENDENT_EXTENSIONS = %w[TREE EOIE IEOT FSMN UNTR].freeze
 
     def write
       lock_path = path + ".lock"
@@ -32,10 +32,18 @@ module Thuban
       validate_entry(path, oid, mode)
       entry = Entry.new(path: path, oid: oid, mode: mode, stage: 0, flags: 0, extended_flags: 0,
         **stat_fields(stat))
-      entries.reject! { |current| current.path == path }
-      entries << entry
-      entries.sort_by! { |current| [current.path.b, current.stage] }
-      invalidate_entry_extensions
+      # As in Git, a file replaces a directory of the same name and the reverse.
+      ancestors = path.enum_for(:scan, "/").map { path[0, Regexp.last_match.begin(0)] }
+      children = "#{path}/"
+      known = others = false
+      entries.reject! do |current|
+        if current.path == path then known = true
+        elsif current.path.start_with?(children) || ancestors.include?(current.path) then others = true
+        end
+      end
+      position = entries.bsearch_index { |current| (current.path.b <=> path.b).positive? }
+      entries.insert(position || entries.length, entry)
+      invalidate_entry_extensions(paths_changed: others || !known)
       entry
     end
 
@@ -100,8 +108,10 @@ module Thuban
       stat.respond_to?(name) ? stat.public_send(name) : stat.fetch(name, 0)
     end
 
-    def invalidate_entry_extensions
-      extensions.reject! { |extension| ENTRY_DEPENDENT_EXTENSIONS.include?(extension.byteslice(0, 4)) }
+    # The untracked cache depends only on which paths are tracked.
+    def invalidate_entry_extensions(paths_changed: true)
+      stale = paths_changed ? ENTRY_DEPENDENT_EXTENSIONS : ENTRY_DEPENDENT_EXTENSIONS - ["UNTR"]
+      extensions.reject! { |extension| stale.include?(extension.byteslice(0, 4)) }
     end
   end
 end

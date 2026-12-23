@@ -96,6 +96,36 @@ class RefStoreTest < Minitest::Test
     FileUtils.remove_entry(outside) if outside && File.exist?(outside)
   end
 
+
+  def test_deletes_a_packed_branch_whose_name_is_not_ascii
+    git("branch", "日本")
+    git("pack-refs", "--all", "--prune")
+
+    @repository.delete_branch("日本")
+    assert_equal ["main"], @repository.branches
+    assert_equal "* main\n", git("branch")
+  end
+
+  def test_reuses_the_directories_of_deleted_branches
+    @repository.create_branch("topic/one", @first)
+    @repository.delete_branch("topic/one")
+    refute File.exist?(File.join(@directory, ".git", "refs", "heads", "topic"))
+    FileUtils.mkdir_p(File.join(@directory, ".git", "refs", "heads", "topic", "empty"))
+
+    @repository.create_branch("topic", @first)
+    assert_equal @first, git("rev-parse", "refs/heads/topic").strip
+  end
+
+  def test_rejects_a_branch_inside_or_above_another_branch
+    @repository.create_branch("topic/one", @first)
+    assert_raises(ArgumentError) { @repository.create_branch("topic", @first) }
+    git("pack-refs", "--all", "--prune")
+
+    assert_raises(ArgumentError) { @repository.create_branch("topic", @first) }
+    assert_raises(ArgumentError) { @repository.create_branch("topic/one/two", @first) }
+    assert_equal %w[main topic/one], git("for-each-ref", "--format=%(refname:short)", "refs/heads").lines.map(&:chomp)
+  end
+
   private
 
   def commit_object(parent, message)
