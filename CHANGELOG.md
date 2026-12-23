@@ -4,6 +4,7 @@
 
 - Add `Repository#rev_parse` for short object IDs, `~`, `^`, `@{number}`, `@{upstream}`, and `revision:path` expressions
 - Add `Repository#changes` to list the files that differ between two revisions
+- Add `Repository#stash_apply` and `#stash_drop`
 - Add `Repository#config` and read includes, line continuations, and environment overrides as Git does
 - Read objects from alternates and keep working when Git repacks an open repository
 - Read shallow clones up to their boundary instead of failing on the missing parents

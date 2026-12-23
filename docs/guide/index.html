@@ -246,7 +246,9 @@ repo.revert(picked)</code></pre>
         <p class="note"><strong>Hard reset discards tracked worktree changes.</strong> Save any content you need first. Collision checks protect untracked paths but do not preserve modified tracked files.</p>
         <pre><code class="language-ruby">stash = repo.stash_push(message: "before refactor", include_untracked: true)
 repo.stash_list # Newest first, as Thuban::Commit values
-repo.stash_pop if stash</code></pre>
+repo.stash_pop if stash
+# repo.stash_apply(1) restores a stash and keeps it in the list.
+# repo.stash_drop(1) removes a stash and returns its object ID.</code></pre>
         <p>Stash uses Git's standard commit and reflog layout and retains staged state. <code>stash_push</code> returns <code>nil</code> when there is nothing to save. Untracked files are included only with <code>include_untracked: true</code>. <code>stash_pop(0)</code> restores the newest entry and requires a clean tracked worktree; conflicts or collisions prevent applying it.</p>
       </section>
 

@@ -73,6 +73,40 @@ class StashTest < Minitest::Test
     assert_equal ["stash@{0}: On main: second"], git("stash", "list").lines.map(&:chomp)
   end
 
+  def test_applies_a_stash_and_keeps_it
+    write("staged.txt", "new staged\n")
+    git("add", "staged.txt")
+    write("worktree.txt", "new worktree\n")
+    write("new.txt", "untracked\n")
+    before = git("status", "--porcelain=v1")
+    oid = @repository.stash_push(include_untracked: true)
+
+    assert_equal oid, @repository.stash_apply
+    assert_equal before, git("status", "--porcelain=v1")
+    assert_equal "new worktree\n", File.binread(path("worktree.txt"))
+    assert_equal [oid], @repository.stash_list.map(&:oid)
+    assert_equal oid, git("rev-parse", "stash@{0}").strip
+    assert_raises(ArgumentError) { @repository.stash_apply }
+    assert_raises(ArgumentError) { @repository.stash_apply(1) }
+  end
+
+  def test_drops_a_stash_without_touching_the_worktree
+    oids = %w[first second third].map do |name|
+      write("worktree.txt", "#{name}\n")
+      @repository.stash_push(message: name)
+    end
+    write("worktree.txt", "in progress\n")
+
+    assert_equal oids[1], @repository.stash_drop(1)
+    assert_equal ["stash@{0}: On main: third", "stash@{1}: On main: first"], git("stash", "list").lines.map(&:chomp)
+    assert_equal oids[2], @repository.stash_drop
+    assert_equal oids[0], @repository.stash_drop
+    assert_empty git("stash", "list")
+    assert_raises(ArgumentError) { @repository.stash_drop }
+    assert_equal "in progress\n", File.binread(path("worktree.txt"))
+    assert_equal "third\n", git("show", "#{oids[2]}:worktree.txt")
+  end
+
   def test_returns_nil_without_selected_changes_and_rejects_pop_collisions
     assert_nil @repository.stash_push
     write("untracked.txt", "not selected\n")

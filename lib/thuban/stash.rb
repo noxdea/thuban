@@ -38,34 +38,60 @@ module Thuban
     end
 
     def stash_pop(index = 0)
+      records, position = stash_position(index)
+      restore_stash(record_oid(records.fetch(position)), "stash pop") do |worktree_tree, index_tree|
+        drop_stash(records, position) { replace_repository_state(worktree_tree, index_tree) }
+      end
+    end
+
+    # Restores a stash like stash_pop and keeps it in the list.
+    def stash_apply(index = 0)
+      records, position = stash_position(index)
+      restore_stash(record_oid(records.fetch(position)), "stash apply") do |worktree_tree, index_tree|
+        replace_repository_state(worktree_tree, index_tree)
+      end
+    end
+
+    # Returns the object ID, which stays readable until Git prunes it.
+    def stash_drop(index = 0)
+      records, position = stash_position(index)
+      drop_stash(records, position)
+      record_oid(records.fetch(position))
+    end
+
+    private
+
+    def stash_position(index)
       raise ArgumentError, "stash index must be a non-negative Integer" unless index.is_a?(Integer) && index >= 0
-      ensure_clean_tracked_state!
+
       records = stash_records
       position = records.length - index - 1
       raise ArgumentError, "stash not found: #{index}" if position.negative?
 
-      oid = record_oid(records.fetch(position))
+      [records, position]
+    end
+
+    def restore_stash(oid, action)
+      ensure_clean_tracked_state!
       stored = require_commit(oid)
       raise CorruptObject, "invalid stash commit" unless stored.parents.length >= 2
       current_head = head
-      raise ArgumentError, "cannot pop a stash on an unborn branch" unless current_head
+      raise ArgumentError, "cannot restore a stash on an unborn branch" unless current_head
 
       base_tree = tree(stored.parents[0])
       stored_index = tree(stored.parents[1])
-      index_tree = apply_tree_change(base_tree, stored_index, tree(current_head), "stash pop")
-      worktree_tree = apply_tree_change(stored_index, tree(stored.oid), index_tree, "stash pop")
+      index_tree = apply_tree_change(base_tree, stored_index, tree(current_head), action)
+      worktree_tree = apply_tree_change(stored_index, tree(stored.oid), index_tree, action)
       if stored.parents[2]
         untracked_tree = tree(stored.parents[2])
         collisions = untracked_tree.keys & worktree_tree.keys
-        raise ArgumentError, "stash pop conflicts: #{collisions.sort.join(', ')}" unless collisions.empty?
+        raise ArgumentError, "#{action} conflicts: #{collisions.sort.join(', ')}" unless collisions.empty?
 
         worktree_tree = worktree_tree.merge(untracked_tree)
       end
-      drop_stash(records, position) { replace_repository_state(worktree_tree, index_tree) }
+      yield worktree_tree, index_tree
       oid
     end
-
-    private
 
     def worktree_entries(paths)
       paths.sort.filter_map do |path|
@@ -118,7 +144,7 @@ module Thuban
         locks.fetch(log_path).write(kept.join("\n") + "\n")
         locks.each_value { |file| file.flush; file.fsync; file.close }
       end
-      rollback = yield
+      rollback = yield if block_given?
       begin
         if kept.empty?
           File.unlink(ref_path) if File.file?(ref_path)
