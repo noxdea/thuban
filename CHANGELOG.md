@@ -4,6 +4,7 @@
 
 - Add `Repository#rev_parse` for short object IDs, `~`, `^`, `@{number}`, `@{upstream}`, and `revision:path` expressions
 - Add `Repository#changes` to list the files that differ between two revisions
+- Add `Repository#log`, which lists the same commits as `git log` in the same order and can be limited to a file or directory
 - Add `Repository#stash_apply` and `#stash_drop`
 - Add `Repository#config` and read includes, line continuations, and environment overrides as Git does
 - Read objects from alternates and keep working when Git repacks an open repository

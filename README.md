@@ -32,6 +32,7 @@ for composing diffs in your application.
 
 - Read loose and packed objects, including deltas, refs, commits, trees, and blobs.
 - Resolve revision expressions such as `HEAD~2` and short object IDs, and list the files that changed between revisions.
+- Read history in the order of `git log`, limited to a file or directory if you wish.
 - Inspect the index, staged and worktree changes, ignored paths, and line history across renames.
 - Write objects, stage files, create commits, and update refs and reflogs with locks and old-OID checks.
 - Check out branches, reset, cherry-pick, revert, resolve index conflicts, and stash changes.
@@ -96,6 +97,7 @@ repo.blob("README.md", reference: "main")
 repo.staged_blob("README.md")
 repo.worktree_content("README.md")
 repo.blame("README.md")
+repo.log(path: "README.md", limit: 10).each { |commit| puts commit.message }
 ```
 
 Stage an existing regular file, then commit the index:

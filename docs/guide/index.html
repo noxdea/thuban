@@ -108,6 +108,11 @@ end</code></pre>
   puts "#{commit.oid} #{commit.message.lines.first.to_s.chomp}"
 end</code></pre>
         <p><code>each_commit</code> returns an Enumerator without a block. It visits the selected tip and then its parents in deterministic parent order, yields merge ancestors once, and requires a positive integer <code>limit</code>. The walk is not sorted by commit timestamp.</p>
+        <p><code>log</code> yields the commits that <code>git log</code> shows, in the same order. It accepts revision expressions, and <code>path:</code> limits it to the commits that changed one file or directory:</p>
+        <pre><code class="language-ruby">repo.log("main~3", path: "lib/app.rb", limit: 20).each do |commit|
+  puts "#{commit.oid[0, 7]} #{commit.message.lines.first.to_s.chomp}"
+end</code></pre>
+        <p>As in Git, the history of a path leaves out side branches that did not contribute to its content, and it ends where a rename created the path.</p>
       </section>
 
       <section id="status">
