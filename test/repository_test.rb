@@ -408,7 +408,7 @@ class RepositoryTest < Minitest::Test
     git("gc", "-q")
     parent = Dir.mktmpdir("thuban-alternates-")
     copy = File.join(parent, "copy")
-    git("clone", "-q", "--shared", @directory, copy)
+    git("clone", "-q", "--shared", "-c", "core.autocrlf=false", @directory, copy)
     repository = Thuban::Repository.new(copy)
 
     expected = git("rev-list", "--all", "--objects").lines.map { |line| line[0, 40] }
