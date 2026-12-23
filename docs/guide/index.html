@@ -254,6 +254,7 @@ repo.stash_pop if stash
 
       <section id="remotes">
         <h2>Fetch, push, and pull</h2>
+        <p>Cherry-pick, revert, reset, and stash write only the files that change. They refuse to replace a file whose local edits are hidden from status by <code>git update-index --assume-unchanged</code> or <code>--skip-worktree</code>.</p>
         <p>For a normal <code>[remote "origin"]</code> configuration, Thuban reads its URL and fetch refspecs. Fetch imports objects and updates remote-tracking refs without checking out files:</p>
         <pre><code class="language-ruby">repo.remotes
 advertised = repo.fetch("origin")

@@ -54,6 +54,53 @@ class HistoryWriterTest < Minitest::Test
     assert_raises(Thuban::CorruptObject) { @repository.each_commit(limit: 1).to_a }
   end
 
+  def test_keeps_local_edits_that_the_index_hides_from_status
+    {"--assume-unchanged" => "h", "--skip-worktree" => "S"}.each do |flag, letter|
+      git("reset", "-q", "--hard", @main)
+      git("update-index", flag, "shared.txt")
+      write("shared.txt", "precious\n")
+      operations = [
+        -> { @repository.cherry_pick(@topic) },
+        -> { @repository.revert("HEAD") },
+        -> { write("main.txt", "stashed\n") && @repository.stash_push },
+        -> { @repository.stash_apply },
+        -> { @repository.reset("HEAD", mode: :hard) },
+        -> { @repository.stash_pop }
+      ]
+      operations.each_with_index do |operation, number|
+        operation.call
+        assert_equal "precious\n", File.binread(File.join(@directory, "shared.txt")), [flag, number].inspect
+        assert_equal "#{letter} shared.txt\n", git("ls-files", "-v", "shared.txt"), [flag, number].inspect
+      end
+      assert_equal " M main.txt\n", git("status", "--porcelain=v1")
+      git("update-index", flag.sub("--", "--no-"), "shared.txt")
+    end
+  end
+
+  def test_refuses_to_overwrite_a_hidden_edit
+    write("shared.txt", "changed\n")
+    git("commit", "-qam", "Change the shared file")
+    git("update-index", "--assume-unchanged", "shared.txt")
+    write("shared.txt", "precious\n")
+    current = @repository.head
+
+    [-> { @repository.revert(current) }, -> { @repository.reset(@main, mode: :hard) }].each do |operation|
+      error = assert_raises(ArgumentError, &operation)
+      assert_match(/local changes would be overwritten: shared.txt/, error.message)
+      assert_equal current, @repository.head
+      assert_equal "precious\n", File.binread(File.join(@directory, "shared.txt"))
+    end
+  end
+
+  def test_leaves_unrelated_files_untouched
+    past = Time.at(1_600_000_000)
+    File.utime(past, past, File.join(@directory, "shared.txt"))
+    @repository.cherry_pick(@topic)
+    @repository.reset(@main, mode: :hard)
+    assert_equal past, File.mtime(File.join(@directory, "shared.txt"))
+    assert_empty git("status", "--porcelain=v1")
+  end
+
   def test_soft_mixed_and_hard_reset_match_git_state
     write("main.txt", "staged\n")
     git("add", "main.txt")

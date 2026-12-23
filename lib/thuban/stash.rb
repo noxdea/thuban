@@ -25,7 +25,10 @@ module Thuban
         parents << write_commit(tree: untracked_tree, author: identity,
           message: "untracked files on #{location}: #{description}")
       end
-      worktree_tree = write_tree_from_entries(worktree_entries((tree(current_head).keys | current_index.entries.map(&:path))))
+      # Like Git, a stash leaves out edits that assume-unchanged and skip-worktree entries hide.
+      hidden = current_index.entries.select { |entry| entry.assume_unchanged? || entry.skip_worktree? }
+      visible = (tree(current_head).keys | current_index.entries.map(&:path)) - hidden.map(&:path)
+      worktree_tree = write_tree_from_entries(worktree_entries(visible) + hidden)
       oid = write_commit(tree: worktree_tree, parents: parents, author: identity, message: stash_message)
       RefStore.new(self).update("refs/stash", oid, old_oid: resolve("refs/stash"), message: stash_message) do
         replace_repository_state(tree(current_head), tree(current_head), remove_paths: include_untracked ? untracked : [])

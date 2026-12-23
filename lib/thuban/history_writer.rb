@@ -201,7 +201,6 @@ module Thuban
       current_index ||= index
       current = current_index.entries.group_by(&:path).transform_values { |entries| entries.find { |entry| entry.stage.zero? } || entries.first }
       tracked = head ? tree(head).merge(current) : current
-      affected = affected_paths || (tracked.keys | worktree_tree.keys | remove_paths)
       index_path = File.join(git_dir, "index")
       lock_path = index_path + ".lock"
       begin
@@ -213,27 +212,30 @@ module Thuban
       changed = false
       begin
         raise RefLockError, "Git index changed since it was read" unless current_index.send(:source_unchanged?)
+        kept = affected_paths ? {} : unchanged_index_entries(current, worktree_tree, index_tree)
+        affected = affected_paths || (tracked.keys | worktree_tree.keys | remove_paths) - kept.keys
         backups = affected.to_h { |path| [path, worktree_backup(path)] }
         index_backup = File.file?(index_path) ? [File.binread(index_path), File.stat(index_path).mode & 0o777] : nil
         validate&.call(current_index, backups)
         yield current_index if block_given?
+        written = worktree_tree.except(*kept.keys)
 
         raise ArgumentError, "repository state update escaped its affected paths" unless
-          (worktree_tree.keys | remove_paths).all? { |path| affected.include?(path) }
+          (written.keys | remove_paths).all? { |path| affected.include?(path) }
         candidates = current_index.entries + worktree_tree.values + index_target_entries(index_tree)
         candidates.select! { |entry| affected.include?(entry.path) } if affected_paths
         raise ArgumentError, "submodule updates require separate worktree handling" if candidates.any? { |entry| entry.mode == 0o160000 }
 
         removed = affected_paths ? ((affected - worktree_tree.keys) | remove_paths) : ((tracked.keys - worktree_tree.keys) | remove_paths)
         check_worktree_collisions(worktree_tree, tracked, removed)
-        contents = worktree_tree.to_h { |path, entry| [path, odb.read(entry.oid).last] }
+        contents = written.to_h { |path, entry| [path, odb.read(entry.oid).last] }
         validate&.call(current_index, backups)
-        write_worktree_tree(worktree_tree, contents, removed) do
+        write_worktree_tree(written, contents, removed) do
           validate&.call(current_index, backups)
           changed = true
         end
         extensions = current_index.extensions.reject { |extension| Index::ENTRY_DEPENDENT_EXTENSIONS.include?(extension.byteslice(0, 4)) }
-        entries = index_tree.is_a?(Array) ? refresh_index_entries(index_tree, worktree_tree, affected) : index_entries(index_tree)
+        entries = index_tree.is_a?(Array) ? refresh_index_entries(index_tree, worktree_tree, affected) : index_entries(index_tree, kept)
         lock.write(Index.encode(entries, extensions: extensions, version: current_index.version))
         lock.flush
         lock.fsync
@@ -248,6 +250,24 @@ module Thuban
         File.unlink(lock_path) if owns_lock && File.exist?(lock_path)
       end
       -> { restore_repository_state(backups, affected, index_path, index_backup) }
+    end
+
+    # Files that already hold the target stay untouched, with their cached stat data and flags.
+    # Status trusts assume-unchanged and skip-worktree entries, so edits that they hide are checked here.
+    def unchanged_index_entries(current, worktree_tree, index_tree)
+      dirty = status.to_h { |entry| [entry.path, true] }
+      kept, replaced = current.partition do |path, entry|
+        !dirty[path] && [worktree_tree, index_tree].all? { |target| same_tree_entry?(entry, target[path]) }
+      end
+      hidden = replaced.select do |path, entry|
+        next unless entry.assume_unchanged? || entry.skip_worktree?
+
+        _, content = worktree_backup(path)
+        content && ObjectDatabase.hash("blob", content) != entry.oid
+      end
+      raise ArgumentError, "local changes would be overwritten: #{hidden.map(&:first).sort.join(', ')}" unless hidden.empty?
+
+      kept.to_h
     end
 
     def index_target_entries(target)
@@ -366,8 +386,10 @@ module Thuban
       end
     end
 
-    def index_entries(target)
+    def index_entries(target, kept = {})
       target.sort.map do |path, entry|
+        next kept[path] if kept[path]
+
         stat = matching_worktree_stat(path, entry)
         Index::Entry.new(path: path, oid: entry.oid, mode: entry.mode, size: stat&.size.to_i,
           mtime: stat&.mtime.to_i, mtime_nsec: stat&.mtime&.nsec.to_i,
