@@ -5,10 +5,11 @@ module Thuban
     def signature(role: :author)
       raise ArgumentError, "role must be :author or :committer" unless %i[author committer].include?(role)
 
-      match = public_send(role).to_s.match(/\A(.+) <([^<>]+)> (-?\d+) ([+-]\d{4})\z/)
+      match = public_send(role).to_s.b.match(/\A(.+) <([^<>]*)> (-?\d+) ([+-]\d{4})\z/n)
       raise CorruptObject, "invalid commit signature" unless match
 
-      Signature.new(name: match[1], email: match[2], time: Integer(match[3]), offset: match[4])
+      name, email = match.values_at(1, 2).map { |value| value.force_encoding(Encoding::UTF_8) }
+      Signature.new(name: name, email: email, time: match[3].to_i, offset: match[4])
     end
   end
 end

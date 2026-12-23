@@ -245,6 +245,20 @@ class HistoryWriterTest < Minitest::Test
     end
   end
 
+  def test_cherry_pick_keeps_an_author_and_message_that_are_not_ascii
+    git("checkout", "-q", "topic")
+    write("topic.txt", "changed\n")
+    git("commit", "-qam", "日本語の変更", env: {"GIT_AUTHOR_NAME" => "山田", "GIT_AUTHOR_EMAIL" => "topic@example.invalid"})
+    source = git("rev-parse", "HEAD").strip
+    git("checkout", "-q", "main")
+    git("cherry-pick", @topic)
+
+    @repository.cherry_pick(source)
+    assert_equal "山田|日本語の変更", git("log", "-1", "--format=%an|%s").force_encoding("UTF-8").chomp
+    @repository.revert(@repository.head)
+    assert_equal %(Revert "日本語の変更"), git("log", "-1", "--format=%s").force_encoding("UTF-8").chomp
+  end
+
   private
 
   def unrelated_commit

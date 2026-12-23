@@ -289,12 +289,59 @@ class RepositoryTest < Minitest::Test
     assert_equal({"refs/heads/main" => @first}, @repository.refs)
   end
 
+  def test_reads_nested_paths_that_are_not_ascii
+    write("日本/ファイル.txt", "text\n")
+    git("add", ".")
+    git("commit", "-qm", "Add")
+
+    assert_includes @repository.tree.keys, "日本/ファイル.txt"
+    assert_equal "text\n", @repository.blob("日本/ファイル.txt")
+    assert_empty @repository.status
+    assert_equal ["text\n"], @repository.blame("日本/ファイル.txt").map(&:text)
+  end
+
   def test_status_survives_a_tracked_path_that_is_not_utf8
     blob = git("rev-parse", "HEAD:text.txt").strip
     git("update-index", "-z", "--index-info", input: "100644 #{blob}\tcaf\xE9/x\0".b)
 
     status = @repository.status
     assert_equal [["caf\xE9/x".b, "A"]], status.map { |entry| [entry.path.b, entry.index] }
+  end
+
+  def test_history_ends_at_a_shallow_boundary
+    write("text.txt", "first\nchanged\nthird\n")
+    git("commit", "-qam", "Change")
+    head = git("rev-parse", "HEAD").strip
+    clone = Dir.mktmpdir("thuban-shallow-")
+    source = Gem.win_platform? ? "file:///#{@directory}" : "file://#{@directory}"
+    git("clone", "-q", "--depth", "1", source, File.join(clone, "copy"))
+    repository = Thuban::Repository.new(File.join(clone, "copy"))
+
+    assert_empty repository.commit.parents
+    assert_equal [head], repository.each_commit(limit: 10).map(&:oid)
+    assert_equal [head], repository.blame("text.txt").map(&:commit).uniq
+    assert_equal head, repository.merge_base("HEAD", "HEAD")
+  ensure
+    FileUtils.remove_entry(clone)
+  end
+
+  def test_decodes_commits_through_their_encoding_header
+    write("text.txt", "changed\n")
+    git("-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-qaF", "-", input: "Caf\xE9\n".b)
+    assert_equal "Café\n", @repository.commit.message
+
+    git("-c", "user.name=山田", "commit", "-q", "--allow-empty", "-m", "日本語")
+    commit = @repository.commit
+    assert_equal ["山田", "日本語\n"], [commit.signature.name, commit.message]
+    assert_equal Encoding::UTF_8, commit.author.encoding
+  end
+
+  def test_reads_a_signature_without_an_email
+    tree = git("rev-parse", "HEAD^{tree}").strip
+    oid = git("hash-object", "-t", "commit", "-w", "--stdin",
+      input: "tree #{tree}\nauthor Name <> 1700000000 +0000\ncommitter Name <> 1700000000 +0000\n\nText\n").strip
+
+    assert_equal ["Name", ""], [@repository.commit(oid).signature.name, @repository.commit(oid).signature.email]
   end
 
   def test_status_honors_index_entry_flags

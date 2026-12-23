@@ -111,10 +111,12 @@ module Thuban
         raise ArgumentError, "reference is not a commit" unless type == "commit"
         headers, message = data.split("\n\n", 2)
         values = headers.lines.reject { |line| line.start_with?(" ") }.map { |line| line.chomp.split(" ", 2) }
+        encoding = values.assoc("encoding")&.last
         return Commit.new(oid: oid, tree: values.assoc("tree")&.last,
-          parents: values.select { |key, _| key == "parent" }.map(&:last),
-          author: values.assoc("author")&.last, committer: values.assoc("committer")&.last,
-          message: message.to_s.force_encoding(Encoding::UTF_8))
+          parents: shallow?(oid) ? [] : values.select { |key, _| key == "parent" }.map(&:last),
+          author: decode_text(values.assoc("author")&.last, encoding),
+          committer: decode_text(values.assoc("committer")&.last, encoding),
+          message: decode_text(message.to_s, encoding))
       end
     end
 
@@ -264,6 +266,29 @@ module Thuban
 
     private
 
+    # History ends at a shallow boundary: the parents it names were never fetched.
+    def shallow?(oid)
+      path = File.join(common_dir, "shallow")
+      return false unless File.file?(path)
+
+      stat = File.stat(path)
+      key = [stat.mtime, stat.size, stat.ino]
+      @shallow = [key, File.readlines(path, chomp: true).to_h { |line| [line, true] }] unless @shallow&.first == key
+      @shallow.last.key?(oid)
+    rescue Errno::ENOENT
+      false
+    end
+
+    # Text whose declared encoding is unknown or wrong keeps its bytes.
+    def decode_text(text, encoding)
+      return unless text
+      return text.dup.force_encoding(Encoding::UTF_8) if encoding.nil?
+
+      text.dup.force_encoding(encoding).encode(Encoding::UTF_8)
+    rescue ArgumentError, EncodingError
+      text.dup.force_encoding(Encoding::UTF_8)
+    end
+
     def current_signature(role, fallback:)
       prefix = case role
       when :author then "GIT_AUTHOR"
@@ -312,28 +337,31 @@ module Thuban
       end
     end
 
-    def read_tree(oid, prefix = "", stack = [])
+    def read_tree(oid, prefix = "", stack = [], result = {})
       raise CorruptObject, "tree nesting exceeds limit" if stack.length > 256 || stack.include?(oid)
+      each_tree_entry(oid) do |mode, name, object|
+        path = (prefix.b + name).force_encoding(Encoding::UTF_8)
+        if mode == 0o40000
+          read_tree(object, path + "/", stack + [oid], result)
+        else
+          result[path] = TreeEntry.new(path: path, oid: object, mode: mode)
+        end
+      end
+      result
+    end
+
+    def each_tree_entry(oid)
       type, data = odb.read(oid)
       raise CorruptObject, "expected tree object" unless type == "tree"
-      result = {}
       offset = 0
       while offset < data.bytesize
         ending = data.index("\0", offset)
         raise CorruptObject, "truncated tree entry" unless ending && ending + 21 <= data.bytesize
-        mode, name = data[offset...ending].split(" ", 2)
+        mode, name = data.byteslice(offset, ending - offset).split(" ", 2)
         raise CorruptObject, "unsafe tree entry" unless mode&.match?(/\A[0-7]+\z/) && name && !["", ".", "..", ".git"].include?(name) && !name.include?("/")
-        path = (prefix + name).force_encoding(Encoding::UTF_8)
-        object = data[ending + 1, 20].unpack1("H*")
-        mode = mode.to_i(8)
-        if mode == 0o40000
-          result.merge!(read_tree(object, path + "/", stack + [oid]))
-        else
-          result[path] = TreeEntry.new(path: path, oid: object, mode: mode)
-        end
+        yield mode.to_i(8), name, data.byteslice(ending + 1, 20).unpack1("H*")
         offset = ending + 21
       end
-      result
     end
   end
 end
