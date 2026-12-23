@@ -5,11 +5,12 @@
 - Add `Repository#rev_parse` for short object IDs, `~`, `^`, `@{number}`, `@{upstream}`, and `revision:path` expressions
 - Add `Repository#changes` to list the files that differ between two revisions
 - Add `Repository#log`, which lists the same commits as `git log` in the same order and can be limited to a file or directory
+- Add `Repository#tags`, `#create_tag` for lightweight and annotated tags, and `#delete_tag`
 - Add `Repository#stash_apply` and `#stash_drop`
-- Add `Repository#config` and read includes, line continuations, and environment overrides as Git does
-- Read objects from alternates and keep working when Git repacks an open repository
 - Stop cherry-pick, revert, reset, pull, and stash from overwriting local edits hidden by assume-unchanged or skip-worktree, and from clearing those flags
 - Write only the files that change in those operations instead of rewriting the whole worktree
+- Add `Repository#config` and read includes, line continuations, and environment overrides as Git does
+- Read objects from alternates and keep working when Git repacks an open repository
 - Read shallow clones up to their boundary instead of failing on the missing parents
 - Match Git's status for nested repositories, submodules that are not checked out, intent-to-add, assume-unchanged, and skip-worktree entries, and stop hiding files listed in `.ignore`
 - Match Git's ignore rules for bracket expressions, `core.ignoreCase`, and patterns that are not UTF-8

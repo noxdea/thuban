@@ -202,6 +202,9 @@ module Thuban
     def delete_ref: (String name, ?old_oid: String | Symbol | nil) -> String
     def create_branch: (String name, String oid) -> String
     def delete_branch: (String name) -> String
+    def tags: () -> Array[String]
+    def create_tag: (String name, ?String target, ?message: String?, ?tagger: Signature?) -> String
+    def delete_tag: (String name) -> String
     def symbolic_ref: (String name, String target) -> String
     def reflog: (String name) -> Array[String]
     def write_tree_from_index: () -> String
@@ -214,13 +217,13 @@ module Thuban
     def resolve_conflict: (Conflict conflict, choice: (:ours | :theirs | :both | :manual), ?content: String?, ?mode: Integer?) -> String
     def stash_push: (?message: String?, ?include_untracked: bool) -> String?
     def stash_pop: (?Integer index) -> String
+    def stash_apply: (?Integer index) -> String
+    def stash_drop: (?Integer index) -> String
     def stash_list: () -> Array[Commit]
     def remotes: () -> Hash[String, String]
     def fetch: (?String remote, ?refspecs: String | Enumerable[String]?, ?depth: Integer?, ?filter: String?, ?credentials: untyped, ?ssh: Remote::ssh_command?, ?timeout: Numeric, ?cancelled: ^() -> bool?) ?{ (Progress) -> void } -> Array[Ref]
     def push: (?String remote, refspecs: String | Enumerable[String], ?force: bool, ?lease: String | Hash[String, String]?, ?atomic: bool, ?credentials: untyped, ?ssh: Remote::ssh_command?, ?timeout: Numeric, ?cancelled: ^() -> bool?) ?{ (Progress) -> void } -> Array[Ref]
     def pull: (?String remote, ?branch: String?, ?ff_only: bool, ?credentials: untyped, ?ssh: Remote::ssh_command?, ?timeout: Numeric, ?cancelled: ^() -> bool?) ?{ (Progress) -> void } -> String
-    def stash_apply: (?Integer index) -> String
-    def stash_drop: (?Integer index) -> String
   end
 
   class ObjectDatabase

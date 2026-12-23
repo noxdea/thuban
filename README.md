@@ -35,7 +35,7 @@ for composing diffs in your application.
 - Read history in the order of `git log`, limited to a file or directory if you wish.
 - Inspect the index, staged and worktree changes, ignored paths, and line history across renames.
 - Write objects, stage files, create commits, and update refs and reflogs with locks and old-OID checks.
-- Check out branches, reset, cherry-pick, revert, resolve index conflicts, and stash changes.
+- Check out branches, reset, cherry-pick, revert, resolve index conflicts, tag objects, and stash changes.
 - Fetch and push local, smart HTTP, and SSH remotes; pull fast-forward updates.
 - Use Basic, Bearer, callback, or Git credential helper authentication for HTTP.
 - Fetch shallow or blobless history and report transfer progress with cancellation support.

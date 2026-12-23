@@ -254,12 +254,18 @@ repo.stash_list # Newest first, as Thuban::Commit values
 repo.stash_pop if stash
 # repo.stash_apply(1) restores a stash and keeps it in the list.
 # repo.stash_drop(1) removes a stash and returns its object ID.</code></pre>
+        <p>Cherry-pick, revert, reset, and stash write only the files that change. They refuse to replace a file whose local edits are hidden from status by <code>git update-index --assume-unchanged</code> or <code>--skip-worktree</code>.</p>
         <p>Stash uses Git's standard commit and reflog layout and retains staged state. <code>stash_push</code> returns <code>nil</code> when there is nothing to save. Untracked files are included only with <code>include_untracked: true</code>. <code>stash_pop(0)</code> restores the newest entry and requires a clean tracked worktree; conflicts or collisions prevent applying it.</p>
+        <h3>Tag a revision</h3>
+        <pre><code class="language-ruby">repo.create_tag("nightly")                           # Lightweight, at HEAD
+repo.create_tag("v1.0", "main~1", message: "Version 1.0") # Annotated
+repo.tags                                            # Tag names, sorted
+repo.delete_tag("nightly")</code></pre>
+        <p>A message makes the tag annotated, with <code>tagger:</code> or the configured committer as its identity. <code>create_tag</code> raises <code>ArgumentError</code> for a tag that exists.</p>
       </section>
 
       <section id="remotes">
         <h2>Fetch, push, and pull</h2>
-        <p>Cherry-pick, revert, reset, and stash write only the files that change. They refuse to replace a file whose local edits are hidden from status by <code>git update-index --assume-unchanged</code> or <code>--skip-worktree</code>.</p>
         <p>For a normal <code>[remote "origin"]</code> configuration, Thuban reads its URL and fetch refspecs. Fetch imports objects and updates remote-tracking refs without checking out files:</p>
         <pre><code class="language-ruby">repo.remotes
 advertised = repo.fetch("origin")
