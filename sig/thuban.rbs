@@ -98,6 +98,14 @@ module Thuban
     def self.new: (path: String, oid: String, mode: Integer) -> instance
   end
 
+  class Change < Struct[untyped]
+    attr_accessor path: String
+    attr_accessor status: "A" | "D" | "M" | "T"
+    attr_accessor old: TreeEntry?
+    attr_accessor new: TreeEntry?
+    def self.new: (path: String, status: ("A" | "D" | "M" | "T"), old: TreeEntry?, new: TreeEntry?) -> instance
+  end
+
   class ConflictWorktree < Struct[untyped]
     attr_accessor kind: :missing | :file | :symlink | :directory | :other
     attr_accessor content: String?
@@ -171,6 +179,8 @@ module Thuban
     def refs: () -> Hash[String, String?]
     def branches: () -> Array[String]
     def resolve: (String name, ?Array[String] seen) -> String?
+    def rev_parse: (String expression) -> String?
+    def changes: (String? from, String? to) -> Array[Change]
     def commit: (?String reference) -> Commit?
     def each_commit: (?String reference, limit: Integer) -> Enumerator[Commit, nil]
                    | (?String reference, limit: Integer) { (Commit) -> void } -> nil
@@ -215,6 +225,7 @@ module Thuban
     def self.hash: (String type, String data) -> String
     def read: (String oid, ?Array[String] seen) -> object
     def type: (String oid, ?Integer depth) -> String
+    def with_prefix: (String prefix) -> Array[String]
     def packs: () -> Array[Pack]
     def exist?: (String oid) -> bool
     def write: (String type, String data) -> String
@@ -237,6 +248,7 @@ module Thuban
     def initialize: (String index_path, ?keep_open: bool) -> void
     def include?: (String oid) -> bool
     def offsets: () -> Hash[String, Integer]
+    def with_prefix: (String prefix) -> Array[String]
     def type: (String oid) ?{ (String) -> String } -> String
     def read: (String oid) ?{ (String) -> object } -> object
     def self.apply_delta: (String base, String delta) -> String

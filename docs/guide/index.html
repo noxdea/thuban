@@ -93,7 +93,16 @@ revision = repo.commit("main")
 puts revision.message if revision
 repo.tree("main")
 repo.blob("README.md", reference: "main")</code></pre>
-        <p>Read methods accept branch names, tags, full ref names, or complete 40-character SHA-1 object IDs. Annotated tags are peeled when reading commits. Short object IDs and revision expressions such as <code>HEAD~1</code> are not supported; use <code>repo.commit.parents.first</code> to read the first parent.</p>
+        <p>Read methods accept branch names, tags, full ref names, or complete 40-character SHA-1 object IDs. Annotated tags are peeled when reading commits. They do not accept short object IDs or revision expressions; resolve those first with <code>rev_parse</code>, which returns a complete object ID or <code>nil</code>:</p>
+        <pre><code class="language-ruby">repo.rev_parse("HEAD~2^{tree}")
+repo.rev_parse("1a2b3c4")               # Ambiguous IDs raise ArgumentError
+repo.rev_parse("main@{upstream}")
+repo.rev_parse("v1.0:lib/app.rb")       # Object ID of the file
+
+repo.changes("HEAD~1", "HEAD").each do |change|
+  puts "#{change.status} #{change.path}"
+end</code></pre>
+        <p><code>rev_parse</code> supports <code>~</code>, <code>^</code>, <code>^{type}</code>, <code>@{number}</code>, <code>@{upstream}</code>, and <code>revision:path</code>. Dates and message searches raise <code>ArgumentError</code>. <code>changes</code> lists the files that differ between two revisions with status <code>A</code>, <code>D</code>, <code>M</code>, or <code>T</code> and their <code>old</code> and <code>new</code> tree entries. Renames appear as a deletion and an addition; pass <code>nil</code> to compare with an empty tree.</p>
         <p>A commit exposes <code>oid</code>, <code>tree</code>, <code>parents</code>, <code>author</code>, <code>committer</code>, and <code>message</code>. A tree entry exposes <code>path</code>, <code>oid</code>, and <code>mode</code>. For raw object data, <code>repo.object(oid)</code> returns a <code>[type, data]</code> pair.</p>
         <pre><code class="language-ruby">repo.each_commit("main", limit: 100).each do |commit|
   puts "#{commit.oid} #{commit.message.lines.first.to_s.chomp}"

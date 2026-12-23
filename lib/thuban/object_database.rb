@@ -45,6 +45,17 @@ module Thuban
       raise CorruptObject, error.message
     end
 
+    # Object IDs that start with at least two hexadecimal digits.
+    def with_prefix(prefix)
+      loose = directories.flat_map do |directory|
+        Dir.children(File.join(directory, prefix[0, 2])).map { |name| prefix[0, 2] + name }
+      rescue Errno::ENOENT
+        []
+      end
+      loose = loose.select { |oid| oid.start_with?(prefix) && oid.match?(/\A[0-9a-f]{40}\z/) }
+      (loose + packs.flat_map { |pack| pack.with_prefix(prefix) }).uniq
+    end
+
     def packs = @packs ||= load_packs
 
     private

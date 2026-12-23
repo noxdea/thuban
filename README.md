@@ -31,6 +31,7 @@ for composing diffs in your application.
 ## Features
 
 - Read loose and packed objects, including deltas, refs, commits, trees, and blobs.
+- Resolve revision expressions such as `HEAD~2` and short object IDs, and list the files that changed between revisions.
 - Inspect the index, staged and worktree changes, ignored paths, and line history across renames.
 - Write objects, stage files, create commits, and update refs and reflogs with locks and old-OID checks.
 - Check out branches, reset, cherry-pick, revert, resolve index conflicts, and stash changes.

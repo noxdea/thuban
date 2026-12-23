@@ -34,6 +34,16 @@ module Thuban
 
     def include?(oid) = !position(oid).nil?
 
+    def with_prefix(prefix)
+      found = []
+      index = first_position([prefix.ljust(40, "0")].pack("H*"))
+      while index < @count && (oid = name_at(index).unpack1("H*")).start_with?(prefix)
+        found << oid
+        index += 1
+      end
+      found
+    end
+
     def offsets
       @offsets ||= @count.times.to_h { |index| [name_at(index).unpack1("H*"), offset_at(index)] }
     end
