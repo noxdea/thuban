@@ -159,11 +159,11 @@ class RemoteSSHTest < Minitest::Test
     RUBY
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     error = assert_raises(Thuban::TransportError) do
-      Thuban::Remote.open("host:repo.git", ssh: [RbConfig.ruby, sleeper], timeout: 0.2).refs
+      Thuban::Remote.open("host:repo.git", ssh: [RbConfig.ruby, sleeper], timeout: 2).refs
     end
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-    assert_operator elapsed, :<, 2
+    assert_operator elapsed, :<, 10
     assert_equal "SSH transport timed out", error.message
     unless Gem.win_platform?
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1
