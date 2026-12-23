@@ -269,6 +269,26 @@ class RepositoryTest < Minitest::Test
   end
 
 
+  def test_reads_a_repository_whose_path_holds_glob_characters
+    parent = Dir.mktmpdir("thuban-glob-")
+    git("gc", "-q")
+    git("branch", "loose")
+    path = File.join(parent, "a[1]{b}")
+    FileUtils.cp_r(@directory, path)
+
+    repository = Thuban::Repository.new(path)
+    assert_equal({"refs/heads/loose" => @first, "refs/heads/main" => @first}, repository.refs)
+    assert_equal "first\nsecond\nthird\n", repository.blob("text.txt")
+  ensure
+    FileUtils.remove_entry(parent)
+  end
+
+  def test_ignores_reference_lock_files
+    File.binwrite(File.join(@directory, ".git", "refs", "heads", "main.lock"), "")
+
+    assert_equal({"refs/heads/main" => @first}, @repository.refs)
+  end
+
   def test_status_survives_a_tracked_path_that_is_not_utf8
     blob = git("rev-parse", "HEAD:text.txt").strip
     git("update-index", "-z", "--index-info", input: "100644 #{blob}\tcaf\xE9/x\0".b)
@@ -335,6 +355,49 @@ class RepositoryTest < Minitest::Test
     git("config", "core.ignoreCase", "true")
     write("BOM.TXT", "text\n")
     assert_git_status
+  end
+
+  def test_reads_objects_borrowed_from_another_repository
+    git("gc", "-q")
+    parent = Dir.mktmpdir("thuban-alternates-")
+    copy = File.join(parent, "copy")
+    git("clone", "-q", "--shared", @directory, copy)
+    repository = Thuban::Repository.new(copy)
+
+    expected = git("rev-list", "--all", "--objects").lines.map { |line| line[0, 40] }
+    expected.each do |oid|
+      assert_equal git("cat-file", "-t", oid).strip, repository.object(oid).first
+      assert_equal git("cat-file", "-t", oid).strip, repository.odb.type(oid)
+      assert repository.odb.exist?(oid)
+    end
+    assert_empty repository.status
+  ensure
+    FileUtils.remove_entry(parent)
+  end
+
+  def test_keeps_reading_after_git_replaces_the_packs
+    git("gc", "-q")
+    repository = Thuban::Repository.new(@directory)
+    commit = repository.commit
+    git("commit", "-q", "--allow-empty", "-m", "Another")
+    git("repack", "-adq")
+
+    assert_equal commit.tree, git("rev-parse", "HEAD^{tree}").strip
+    refute_empty repository.tree(commit.oid)
+    assert_equal git("rev-parse", "HEAD").strip, repository.commit.oid
+  end
+
+  def test_pack_offsets_match_git
+    git("gc", "-q")
+    index_path = Dir.glob("pack-*.idx", base: File.join(@directory, ".git", "objects", "pack")).first
+    index_path = File.join(@directory, ".git", "objects", "pack", index_path)
+    pack = Thuban::Pack.new(index_path)
+    expected = git("show-index", input: File.binread(index_path)).lines.to_h { |line| [line.split[1], line.split[0].to_i] }
+
+    assert_equal expected, pack.offsets
+    expected.each_key { |oid| assert pack.include?(oid) }
+    refute pack.include?("0" * 40)
+    refute pack.include?("f" * 40)
   end
 
   def assert_git_status

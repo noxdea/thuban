@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add `Repository#config` and read includes, line continuations, and environment overrides as Git does
+- Read objects from alternates and keep working when Git repacks an open repository
 - Match Git's status for nested repositories, submodules that are not checked out, intent-to-add, assume-unchanged, and skip-worktree entries, and stop hiding files listed in `.ignore`
 - Match Git's ignore rules for bracket expressions, `core.ignoreCase`, and patterns that are not UTF-8
 - Reject reftable repositories, which were misread

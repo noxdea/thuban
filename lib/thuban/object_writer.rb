@@ -12,9 +12,9 @@ module Thuban
         validate_object_directory(File.dirname(loose))
         return true
       end
-      return true if packs.any? { |pack| pack.include?(oid) }
+      return true if loose_path(oid) || packs.any? { |pack| pack.include?(oid) }
 
-      @packs = nil
+      @packs = load_packs
       packs.any? { |pack| pack.include?(oid) }
     end
 
@@ -73,8 +73,7 @@ module Thuban
 
         unless entry.mode == 0o160000
           expected = entry.mode == 0o040000 ? "tree" : "blob"
-          type, = odb.read(entry.oid)
-          raise ArgumentError, "tree entry mode does not match object" unless type == expected
+          raise ArgumentError, "tree entry mode does not match object" unless odb.type(entry.oid) == expected
         end
 
         seen[name.b] = true
@@ -92,9 +91,9 @@ module Thuban
 
       author_line = format_signature(author)
       committer_line = committer ? format_signature(committer) : author_line
-      body = +"tree #{tree}\n"
+      body = "tree #{tree}\n".b
       parents.each { |oid| body << "parent #{oid}\n" }
-      body << "author #{author_line}\ncommitter #{committer_line}\n\n#{message}"
+      body << "author " << author_line.b << "\ncommitter " << committer_line.b << "\n\n" << message.b
       body << "\n" unless body.end_with?("\n")
       odb.write("commit", body)
     end
@@ -103,16 +102,15 @@ module Thuban
 
     def validate_object_type(oid, expected)
       raise ArgumentError, "expected a full SHA-1 object id" unless /\A[0-9a-f]{40}\z/.match?(oid.to_s)
-      type, = odb.read(oid)
-      raise ArgumentError, "expected #{expected} object" unless type == expected
+      raise ArgumentError, "expected #{expected} object" unless odb.type(oid) == expected
     end
 
     def format_signature(signature)
       raise TypeError, "expected Thuban::Signature" unless signature.is_a?(Signature)
       raise TypeError, "signature name and email must be Strings" unless signature.name.is_a?(String) && signature.email.is_a?(String)
       name, email = signature.name, signature.email
-      raise ArgumentError, "invalid signature name" if name.empty? || name.match?(/[\x00-\x1f\x7f<>]/)
-      raise ArgumentError, "invalid signature email" if email.empty? || email.match?(/[\x00-\x1f\x7f<>]/)
+      raise ArgumentError, "invalid signature name" if name.empty? || name.b.match?(/[\x00-\x1f\x7f<>]/n)
+      raise ArgumentError, "invalid signature email" if email.b.match?(/[\x00-\x1f\x7f<>]/n)
 
       time = signature.time || Time.now
       timestamp = begin

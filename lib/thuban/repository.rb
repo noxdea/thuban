@@ -63,9 +63,8 @@ module Thuban
           result[name] = oid if name && /\A[0-9a-f]{40}\z/.match?(oid)
         end
       end
-      Dir[File.join(common_dir, "refs", "**", "*")].sort.each do |path|
-        next unless File.file?(path)
-        name = path.delete_prefix(common_dir + "/")
+      Dir.glob("refs/**/*", base: common_dir).sort.each do |name|
+        next if name.end_with?(".lock") || !File.file?(File.join(common_dir, name))
         result[name] = resolve(name)
       end
       result

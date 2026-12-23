@@ -214,6 +214,7 @@ module Thuban
     def initialize: (String directory) -> void
     def self.hash: (String type, String data) -> String
     def read: (String oid, ?Array[String] seen) -> object
+    def type: (String oid, ?Integer depth) -> String
     def packs: () -> Array[Pack]
     def exist?: (String oid) -> bool
     def write: (String type, String data) -> String
@@ -233,9 +234,10 @@ module Thuban
     TYPES: Hash[Integer, String]
     MAX_OBJECT_SIZE: Integer
     attr_reader path: String
-    attr_reader offsets: Hash[String, Integer]
-    def initialize: (String index_path) -> void
+    def initialize: (String index_path, ?keep_open: bool) -> void
     def include?: (String oid) -> bool
+    def offsets: () -> Hash[String, Integer]
+    def type: (String oid) ?{ (String) -> String } -> String
     def read: (String oid) ?{ (String) -> object } -> object
     def self.apply_delta: (String base, String delta) -> String
     def self.write: (_PackOutput io, Enumerable[object] objects) ?{ (Integer current, Integer total) -> void } -> String
