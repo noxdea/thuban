@@ -167,100 +167,19 @@ module Thuban
 
     # Checkout is deliberately limited to a clean index and tracked worktree.
     # Untracked files are retained and any collision aborts before the first write.
+    # Local edits survive in files that both branches share, as in Git.
     def checkout(name)
       raise ArgumentError, "unknown branch: #{name}" unless branches.include?(name)
-      raise ArgumentError, "worktree/index must be clean" if status.any? { |entry| entry.index != "?" }
+
+      source = tree
       target = tree("refs/heads/#{name}")
-      current = index.entries.to_h { |entry| [entry.path, entry] }
-      raise ArgumentError, "submodule checkout requires separate worktree handling" if (target.values + current.values).any? { |entry| entry.mode == 0o160000 }
-      removed = current.keys - target.keys
-      target.each_key do |path|
-        absolute = worktree_path(path, replacing: removed)
-        unless current.key?(path)
-          if File.directory?(absolute) && !File.symlink?(absolute)
-            Find.find(absolute) do |entry|
-              next if File.directory?(entry) && !File.symlink?(entry)
-              raise ArgumentError, "untracked checkout collision: #{path}" unless removed.include?(entry.delete_prefix(root + "/"))
-            end
-          elsif File.exist?(absolute) || File.symlink?(absolute)
-            raise ArgumentError, "untracked checkout collision: #{path}"
-          end
-        end
-        parent = File.dirname(absolute)
-        until parent == root
-          if (File.file?(parent) || File.symlink?(parent)) && !removed.include?(parent.delete_prefix(root + "/"))
-            raise ArgumentError, "untracked checkout collision: #{parent}"
-          end
-          parent = File.dirname(parent)
-        end
-      end
-      contents = target.to_h { |path, entry| [path, odb.read(entry.oid).last] }
-      backups = current.to_h { |path, entry| [path, [worktree_content(path), entry.mode]] }
-      backups.each do |path, (data, _)|
-        raise ArgumentError, "worktree changed before checkout: #{path}" unless data && ObjectDatabase.hash("blob", data) == current[path].oid
-      end
-      index_path = File.join(git_dir, "index")
-      head_path = File.join(git_dir, "HEAD")
-      old_index = File.binread(index_path) if File.exist?(index_path)
-      old_head = File.binread(head_path)
-      locks = []
-      changed = false
-      begin
-        [index_path, head_path].each { |path| locks << File.open(path + ".lock", File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) }
-        changed = true
-        removed.sort_by { |path| -path.count("/") }.each { |path| File.unlink(worktree_path(path)) }
-        prune_empty_directories(removed)
-        target.each do |path, entry|
-          absolute = worktree_path(path)
-          Dir.rmdir(absolute) if File.directory?(absolute) && !File.symlink?(absolute)
-          FileUtils.mkdir_p(File.dirname(absolute))
-          File.unlink(absolute) if File.symlink?(absolute)
-          if entry.mode == 0o120000
-            File.unlink(absolute) if File.exist?(absolute)
-            File.symlink(contents[path], absolute)
-          else
-            atomic_write(absolute, contents[path], entry.mode & 0o777)
-          end
-        end
-        entries = target.map do |path, entry|
-          stat = File.lstat(worktree_path(path))
-          Index::Entry.new(path: path, oid: entry.oid, mode: entry.mode, size: stat.size,
-            mtime: stat.mtime.to_i, mtime_nsec: stat.mtime.nsec, ctime: stat.ctime.to_i, ctime_nsec: stat.ctime.nsec,
-            dev: stat.dev, ino: stat.ino, uid: stat.uid, gid: stat.gid, stage: 0)
-        end
-        locks[0].write(Index.encode(entries))
-        locks[1].write("ref: refs/heads/#{name}\n")
-        locks.each { |file| file.flush; file.fsync; file.close }
-        File.rename(index_path + ".lock", index_path)
-        File.rename(head_path + ".lock", head_path)
-      rescue StandardError
-        if changed
-          (target.keys - current.keys).each do |path|
-            absolute = worktree_path(path)
-            File.unlink(absolute) if File.file?(absolute) || File.symlink?(absolute)
-          end
-          prune_empty_directories(target.keys - current.keys)
-          backups.each do |path, (data, mode)|
-            absolute = worktree_path(path)
-            Dir.rmdir(absolute) if File.directory?(absolute) && !File.symlink?(absolute)
-            FileUtils.mkdir_p(File.dirname(absolute))
-            File.unlink(absolute) if File.symlink?(absolute)
-            if mode == 0o120000
-              File.unlink(absolute) if File.exist?(absolute)
-              File.symlink(data, absolute)
-            else
-              atomic_write(absolute, data, mode & 0o777)
-            end
-          end
-          old_index ? atomic_write(index_path, old_index, 0o644) : File.unlink(index_path) if old_index || File.exist?(index_path)
-          atomic_write(head_path, old_head, 0o644)
-        end
-        raise
-      ensure
-        locks.each do |file|
-          file.close unless file.closed?
-          File.unlink(file.path) if File.exist?(file.path)
-        end
+      changed = (source.keys | target.keys).reject { |path| same_tree_entry?(source[path], target[path]) }.to_set
+      current = index
+      message = "checkout: moving from #{branch || head} to #{name}"
+      RefStore.new(self).switch("refs/heads/#{name}", message: message) do
+        ensure_checkout_keeps_edits!(current, changed)
+        entries = current.entries.reject { |entry| changed.include?(entry.path) } + index_entries(target.slice(*changed))
+        replace_repository_state(target.slice(*changed), entries, affected_paths: changed, current_index: current)
       end
       name
     end

@@ -219,6 +219,76 @@ class RepositoryTest < Minitest::Test
     assert_raises(ArgumentError) { @repository.checkout("other") }
   end
 
+  def test_checkout_writes_only_changed_files_and_keeps_edits_elsewhere
+    write("shared.txt", "shared\n")
+    write("staged.txt", "before\n")
+    git("add", ".")
+    git("commit", "-qm", "Shared files")
+    git("checkout", "-qb", "other")
+    write("text.txt", "other content\n")
+    git("commit", "-qam", "Other text")
+    git("checkout", "-q", "main")
+    old_time = Time.at(1_000_000_000)
+    File.utime(old_time, old_time, File.join(@directory, "shared.txt"))
+    write("staged.txt", "staged\n")
+    git("add", "staged.txt")
+    write("staged.txt", "edited\n")
+
+    @repository.checkout("other")
+    assert_equal ["other content\n", "edited\n"], %w[text.txt staged.txt].map { |name| File.read(File.join(@directory, name)) }
+    assert_equal old_time, File.mtime(File.join(@directory, "shared.txt"))
+    assert_equal "MM staged.txt\n", git("status", "--porcelain")
+    assert_equal "main", git("rev-parse", "--abbrev-ref", "@{-1}").strip
+    git("fsck", "--strict")
+
+    write("text.txt", "edited too\n")
+    error = assert_raises(ArgumentError) { @repository.checkout("main") }
+    assert_equal "local changes would be overwritten: text.txt", error.message
+    git("checkout", "-q", "text.txt")
+    git("update-index", "--assume-unchanged", "text.txt")
+    write("text.txt", "hidden edit\n")
+    assert_raises(ArgumentError) { @repository.checkout("main") }
+    assert_equal ["other", "hidden edit\n"], [@repository.branch, File.read(File.join(@directory, "text.txt"))]
+  end
+
+  def test_checkout_leaves_unchanged_submodules_alone
+    git("update-index", "--add", "--cacheinfo", "160000,#{@first},vendor/module")
+    git("commit", "-qm", "Add a submodule")
+    git("checkout", "-qb", "other")
+    write("text.txt", "other content\n")
+    git("add", "text.txt")
+    git("commit", "-qm", "Other")
+    git("update-index", "--cacheinfo", "160000,#{git("rev-parse", "HEAD").strip},vendor/module")
+    git("commit", "-qm", "Move the submodule")
+    git("branch", "moved")
+    git("reset", "-q", "--soft", "HEAD~1")
+    git("reset", "-q")
+    git("checkout", "-q", "main")
+
+    @repository.checkout("other")
+    assert_equal "other content\n", File.read(File.join(@directory, "text.txt"))
+    assert_raises(ArgumentError) { @repository.checkout("moved") }
+    assert_equal "other", @repository.branch
+  end
+
+  def test_checkout_restores_the_worktree_when_head_cannot_be_written
+    git("checkout", "-qb", "other")
+    write("text.txt", "other content\n")
+    write("added.txt", "added")
+    git("add", ".")
+    git("commit", "-qm", "Other")
+    git("checkout", "-q", "main")
+    log = File.binread(File.join(@directory, ".git", "logs", "HEAD"))
+    rename = File.method(:rename)
+    fail_for_head = ->(from, to) { to.end_with?("/HEAD") ? raise(Errno::EIO) : rename.call(from, to) }
+    File.stub(:rename, fail_for_head) { assert_raises(Errno::EIO) { @repository.checkout("other") } }
+
+    assert_equal "main", git("branch", "--show-current").strip
+    assert_equal "", git("status", "--porcelain")
+    assert_equal log, File.binread(File.join(@directory, ".git", "logs", "HEAD"))
+    refute File.exist?(File.join(@directory, ".git", "HEAD.lock"))
+  end
+
   def test_corruption_is_reported
     index_path = File.join(@directory, ".git", "index")
     bytes = File.binread(index_path)

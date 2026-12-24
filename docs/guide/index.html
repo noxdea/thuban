@@ -225,7 +225,7 @@ repo.reflog("topic") # Raw Git reflog records
 
 repo.checkout("topic")</code></pre>
         <p>Ref mutations use <code>.lock</code> files. A held lock or mismatched <code>old_oid:</code> raises <code>Thuban::RefLockError</code>. Loose updates override packed refs, and deletion removes both forms. <code>repo.delete_branch(name)</code> and <code>repo.delete_ref(name, old_oid: expected)</code> provide deletion APIs.</p>
-        <p>Checkout requires a clean index and tracked worktree. Untracked files remain unless they would collide with the target tree; ignored collisions also abort. Submodule checkout is unsupported. Save, commit, or stash tracked changes before switching branches.</p>
+        <p>Checkout writes only the files that differ between the two branches. Edits to other files, staged or not, stay in place; edits to a file that would change abort the checkout, so commit or stash them first. Untracked files remain unless they would collide with the target tree; ignored collisions also abort. A checkout that changes a submodule is unsupported.</p>
       </section>
 
       <section id="history">
@@ -388,7 +388,7 @@ config.bool("core.ignorecase")</code></pre>
       <section id="limits">
         <h2>Scope, limits, and errors</h2>
         <p>Thuban supports SHA-1 repositories and the index and pack formats covered by its tests. It is not a full replacement for every Git command. General merges, SHA-256 repositories, submodule checkout, automatic retrieval of omitted promisor objects, and pack delta generation are unsupported.</p>
-        <p>Keep worktree writes inside the opened repository. Paths and symlinks are checked, checkout requires clean tracked state, and worktree-changing history operations reject unsupported submodules and untracked collisions. Atomic replacement and lock files coordinate Git-aware writers; applications must coordinate independent writes to worktree files.</p>
+        <p>Keep worktree writes inside the opened repository. Paths and symlinks are checked, checkout rejects edits that it would overwrite, and worktree-changing history operations reject unsupported submodules and untracked collisions. Atomic replacement and lock files coordinate Git-aware writers; applications must coordinate independent writes to worktree files.</p>
         <div class="table-scroll">
           <table>
             <caption>Errors callers should handle</caption>

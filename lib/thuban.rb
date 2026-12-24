@@ -4,6 +4,7 @@ require_relative "thuban/version"
 
 require "fileutils"
 require "find"
+require "set"
 require "tempfile"
 require "porrima"
 

@@ -259,15 +259,27 @@ module Thuban
       kept, replaced = current.partition do |path, entry|
         !dirty[path] && [worktree_tree, index_tree].all? { |target| same_tree_entry?(entry, target[path]) }
       end
-      hidden = replaced.select do |path, entry|
-        next unless entry.assume_unchanged? || entry.skip_worktree?
-
-        _, content = worktree_backup(path)
-        content && ObjectDatabase.hash("blob", content) != entry.oid
-      end
-      raise ArgumentError, "local changes would be overwritten: #{hidden.map(&:first).sort.join(', ')}" unless hidden.empty?
-
+      reject_overwritten!(replaced.map(&:last).select { |entry| hidden_edit?(entry) }.map(&:path))
       kept.to_h
+    end
+
+    def ensure_checkout_keeps_edits!(current, changed)
+      raise ArgumentError, "resolve the index conflicts first" if current.entries.any? { |entry| entry.stage != 0 }
+
+      edited = status.reject { |entry| entry.index == "?" }.map(&:path)
+      hidden = current.entries.select { |entry| hidden_edit?(entry) }.map(&:path)
+      reject_overwritten!((edited | hidden).select { |path| changed.include?(path) })
+    end
+
+    def hidden_edit?(entry)
+      return false unless entry.assume_unchanged? || entry.skip_worktree?
+
+      _, content = worktree_backup(entry.path)
+      !content.nil? && ObjectDatabase.hash("blob", content) != entry.oid
+    end
+
+    def reject_overwritten!(paths)
+      raise ArgumentError, "local changes would be overwritten: #{paths.sort.join(', ')}" unless paths.empty?
     end
 
     def index_target_entries(target)

@@ -78,6 +78,34 @@ module Thuban
       target
     end
 
+    # Points HEAD at another branch once the block has changed the worktree.
+    # The block returns what undoes its work if HEAD cannot be written.
+    def switch(target, message:)
+      validate_ref(target, head: false)
+      path = ref_path("HEAD")
+      identity = repository.send(:format_signature, reflog_signature)
+      prepare_storage_path(log_path("HEAD"))
+      with_locks([path]) do |locks|
+        old_oid, new_oid = repository.head, repository.resolve(target)
+        rollback = yield
+        log = log_path("HEAD")
+        log_sizes = {log => File.file?(log) ? File.size(log) : nil}
+        begin
+          file = locks.fetch(path)
+          file.write("ref: #{target}\n")
+          sync(file)
+          append_reflog("HEAD", old_oid, new_oid, identity, message)
+          File.rename(file.path, path)
+          locks.delete(path)
+        rescue StandardError
+          restore_reflogs(log_sizes)
+          rollback.call
+          raise
+        end
+      end
+      target
+    end
+
     def reflog(name)
       name = "refs/heads/#{name}" unless name == "HEAD" || name.start_with?("refs/")
       validate_ref(name)
