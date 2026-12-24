@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 - 2026-12-24
 
 - Add `Repository#rev_parse` for short object IDs, `~`, `^`, `@{number}`, `@{upstream}`, and `revision:path` expressions
 - Add `Repository#changes` to list the files that differ between two revisions
