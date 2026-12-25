@@ -168,10 +168,10 @@ class HistoryWriterTest < Minitest::Test
     picked = @repository.cherry_pick(incoming)
     assert_equal "topic\nmiddle\nmain\n", File.binread(File.join(@directory, "shared.txt"))
 
-    write("shared.txt", "topic\ncurrent\nmain\n")
+    write("shared.txt", "topic\nmiddle\nmain\nlater\n")
     git("commit", "-qam", "Later text")
     @repository.revert(picked)
-    assert_equal "first\ncurrent\nmain\n", File.binread(File.join(@directory, "shared.txt"))
+    assert_equal "first\nmiddle\nmain\nlater\n", File.binread(File.join(@directory, "shared.txt"))
     assert_empty git("status", "--porcelain=v1")
     assert_git_fsck
   end
