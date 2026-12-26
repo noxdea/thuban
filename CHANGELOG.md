@@ -6,6 +6,7 @@
 - Keep local edits, staged or not, in files that both branches share, and name the files that would be overwritten otherwise
 - Record checkouts in the reflog, so that `git checkout -` and `@{-1}` work afterwards
 - Check out branches in repositories with submodules unless a submodule changes
+- Stop hiding an edit from `git status` when a file is changed without changing its size in the second in which it was staged, and Thuban then writes the index
 
 ## 0.6.1 - 2026-12-24
 

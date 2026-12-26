@@ -12,6 +12,7 @@ module Thuban
       owns_lock = true
       raise RefLockError, "Git index changed since it was read" unless source_unchanged?
 
+      entries.replace(settle(entries))
       contents = self.class.encode(entries, extensions: extensions, version: version)
       file.write(contents)
       file.flush
@@ -20,6 +21,7 @@ module Thuban
       File.rename(lock_path, path)
       owns_lock = false
       @source_checksum = Digest::SHA1.digest(contents)
+      find_racy(File.mtime(path))
       self
     rescue Errno::EEXIST
       raise IOError, "Git index is locked: #{lock_path}"
@@ -73,6 +75,20 @@ module Thuban
     end
 
     private
+
+    # Git compares whole seconds, so it only trusts an entry that is older than the index file.
+    def find_racy(time)
+      @racy.clear
+      entries.each { |entry| @racy[entry] = true if entry.mtime.to_i >= time.to_i && entry.size.to_i.positive? }
+    end
+
+    # A new index file is newer than these entries, which would hide an edit of the same size.
+    # Without a size, Git compares the content.
+    def settle(entries)
+      return entries if @racy.empty?
+
+      entries.map { |entry| @racy[entry] ? entry.dup.tap { |copy| copy.size = 0 } : entry }
+    end
 
     def source_unchanged?
       @source_checksum == Digest::SHA1.digest(File.binread(path))

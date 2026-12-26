@@ -245,7 +245,7 @@ module Thuban
       end
     end
 
-    def atomic_write(path, data, mode)
+    def atomic_write(path, data, mode, mtime = nil)
       Tempfile.create([".thuban-", ".tmp"], File.dirname(path)) do |file|
         file.binmode
         file.chmod(mode)
@@ -253,6 +253,7 @@ module Thuban
         file.flush
         file.fsync
         file.close
+        File.utime(mtime, mtime, file.path) if mtime
         File.rename(file.path, path)
       end
     end

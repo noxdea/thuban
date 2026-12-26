@@ -19,10 +19,13 @@ module Thuban
       @extensions = []
       @version = 2
       @source_checksum = nil
+      @racy = {}.compare_by_identity
       if File.file?(path)
+        time = File.mtime(path)
         bytes = File.binread(path)
         @source_checksum = Digest::SHA1.digest(bytes)
         parse(bytes)
+        find_racy(time)
       end
     end
 

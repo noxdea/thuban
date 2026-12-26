@@ -35,13 +35,40 @@ class IndexWriterTest < Minitest::Test
     assert_equal ["?? added.txt", "?? tracked.txt", "D  tracked.txt"], git("status", "--porcelain=v1").lines.map(&:chomp).sort
   end
 
+  def test_git_still_sees_an_edit_made_in_the_second_of_the_previous_index
+    git("config", "core.trustctime", "false")
+    paths = [File.join(@directory, "tracked.txt"), File.join(@directory, ".git/index")]
+    time = Time.at(1_700_000_000)
+    prepare = lambda do
+      %W[staged\n edited\n].each_with_index do |content, step|
+        File.binwrite(paths[0], content)
+        File.utime(time, time, paths[0])
+        git("add", ".") if step.zero?
+      end
+      File.utime(time, time, paths[1])
+    end
+
+    prepare.call
+    index = @repository.index
+    2.times do
+      index.write
+      assert_equal "MM tracked.txt\n", git("--no-optional-locks", "status", "--porcelain")
+    end
+
+    git("reset", "-q", "--hard")
+    git("branch", "other")
+    prepare.call
+    @repository.checkout("other")
+    assert_equal "MM tracked.txt\n", git("status", "--porcelain")
+  end
+
   def test_preserves_optional_extensions_and_invalidates_only_entry_caches
     git("config", "core.untrackedCache", "true")
     git("status", "--porcelain=v1")
     git("write-tree")
     add_extension("ZZZZ", "opaque\0bytes".b)
 
-    index = @repository.index
+    index = later_index
     assert_equal %w[TREE UNTR ZZZZ], signatures(index)
     original_bytes = File.binread(index.path)
     before = index.extensions.map(&:dup)
@@ -65,7 +92,7 @@ class IndexWriterTest < Minitest::Test
     git("add", ".")
     git("update-index", "--index-version=4")
     git("commit", "-qm", "Add nested files")
-    original = @repository.index
+    original = later_index
     assert_equal 4, original.version
     original_bytes = File.binread(original.path)
     original.write
@@ -95,7 +122,7 @@ class IndexWriterTest < Minitest::Test
     expected_status = git("status", "--porcelain=v1")
     [3, 4].each do |version|
       git("update-index", "--index-version=#{version}")
-      index = @repository.index
+      index = later_index
       assert_equal version, index.version
       assert_operator index["tracked.txt"].extended_flags, :>, 0
       original = File.binread(index.path)
@@ -235,6 +262,13 @@ class IndexWriterTest < Minitest::Test
     output, error, status = Open3.capture3("git", "-C", @directory, *arguments, binmode: true)
     assert status.success?, "git #{arguments.join(" ")}: #{error}"
     output
+  end
+
+  # An index written well after the files, so that none of its entries is in doubt.
+  def later_index
+    time = Time.now + 10
+    File.utime(time, time, File.join(@directory, ".git/index"))
+    @repository.index
   end
 
   def signatures(index) = index.extensions.map { |extension| extension.byteslice(0, 4) }

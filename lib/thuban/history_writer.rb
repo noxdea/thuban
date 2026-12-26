@@ -215,7 +215,7 @@ module Thuban
         kept = affected_paths ? {} : unchanged_index_entries(current, worktree_tree, index_tree)
         affected = affected_paths || (tracked.keys | worktree_tree.keys | remove_paths) - kept.keys
         backups = affected.to_h { |path| [path, worktree_backup(path)] }
-        index_backup = File.file?(index_path) ? [File.binread(index_path), File.stat(index_path).mode & 0o777] : nil
+        index_backup = File.file?(index_path) ? [File.binread(index_path), File.stat(index_path).mode & 0o777, File.mtime(index_path)] : nil
         validate&.call(current_index, backups)
         yield current_index if block_given?
         written = worktree_tree.except(*kept.keys)
@@ -236,7 +236,7 @@ module Thuban
         end
         extensions = current_index.extensions.reject { |extension| Index::ENTRY_DEPENDENT_EXTENSIONS.include?(extension.byteslice(0, 4)) }
         entries = index_tree.is_a?(Array) ? refresh_index_entries(index_tree, worktree_tree, affected) : index_entries(index_tree, kept)
-        lock.write(Index.encode(entries, extensions: extensions, version: current_index.version))
+        lock.write(Index.encode(current_index.send(:settle, entries), extensions: extensions, version: current_index.version))
         lock.flush
         lock.fsync
         lock.close
@@ -385,7 +385,7 @@ module Thuban
 
     def replace_index(target)
       current = index
-      backup = File.file?(current.path) ? [File.binread(current.path), File.stat(current.path).mode & 0o777] : nil
+      backup = File.file?(current.path) ? [File.binread(current.path), File.stat(current.path).mode & 0o777, File.mtime(current.path)] : nil
       current.entries.replace(index_entries(target))
       current.extensions.reject! { |extension| Index::ENTRY_DEPENDENT_EXTENSIONS.include?(extension.byteslice(0, 4)) }
       current.write
