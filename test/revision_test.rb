@@ -5,21 +5,23 @@ require_relative "test_helper"
 class RevisionTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-revision-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    write("dir/file.txt", "one\n")
-    write("kept/same.txt", "same\n")
-    commit("First")
-    git("switch", "-qc", "side")
-    write("side.txt", "side\n")
-    commit("Side")
-    git("switch", "-q", "main")
-    write("dir/file.txt", "two\n")
-    commit("Second")
-    git("merge", "-q", "--no-ff", "-m", "Merge", "side")
-    git("tag", "-a", "-m", "One", "v1")
-    git("tag", "-a", "-m", "Nested", "v2", "v1")
+    fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      write("dir/file.txt", "one\n")
+      write("kept/same.txt", "same\n")
+      commit("First")
+      git("switch", "-qc", "side")
+      write("side.txt", "side\n")
+      commit("Side")
+      git("switch", "-q", "main")
+      write("dir/file.txt", "two\n")
+      commit("Second")
+      git("merge", "-q", "--no-ff", "-m", "Merge", "side")
+      git("tag", "-a", "-m", "One", "v1")
+      git("tag", "-a", "-m", "Nested", "v2", "v1")
+    end
     @repository = Thuban::Repository.new(@directory)
   end
 

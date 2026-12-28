@@ -5,12 +5,14 @@ require_relative "test_helper"
 class RefStoreTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-refs-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    File.binwrite(File.join(@directory, "file.txt"), "one\n")
-    git("add", ".")
-    git("commit", "-qm", "Initial")
+    fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      File.binwrite(File.join(@directory, "file.txt"), "one\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial")
+    end
     @repository = Thuban::Repository.new(@directory)
     @first = @repository.head
     @second = commit_object(@first, "Second")

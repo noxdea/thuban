@@ -13,12 +13,15 @@ class RemotePushTest < Minitest::Test
     @directory = Dir.mktmpdir("thuban-push-")
     @source = File.join(@directory, "source")
     @remote = File.join(@directory, "remote.git")
-    git_in(@source, "init", "-q", "-b", "main")
-    git_in(@source, "config", "user.name", "Fixture")
-    git_in(@source, "config", "user.email", "fixture@example.invalid")
-    commit("first\n", "First")
-    @first = git_in(@source, "rev-parse", "HEAD").strip
-    git_in(@remote, "init", "-q", "--bare")
+    @first = fixture(@directory) do
+      git_in(@source, "init", "-q", "-b", "main")
+      git_in(@source, "config", "user.name", "Fixture")
+      git_in(@source, "config", "user.email", "fixture@example.invalid")
+      commit("first\n", "First")
+      first = git_in(@source, "rev-parse", "HEAD").strip
+      git_in(@remote, "init", "-q", "--bare")
+      first
+    end
     @repository = Thuban::Repository.new(@source)
   end
 

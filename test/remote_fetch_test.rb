@@ -13,16 +13,19 @@ class RemoteFetchTest < Minitest::Test
     @source = File.join(@directory, "source")
     @remote = File.join(@directory, "remote.git")
     @local = File.join(@directory, "local")
-    git_in(@source, "init", "-q", "-b", "main")
-    git_in(@source, "config", "user.name", "Fixture")
-    git_in(@source, "config", "user.email", "fixture@example.invalid")
-    write_source("file.txt", "first\n")
-    git_in(@source, "add", ".")
-    git_in(@source, "commit", "-qm", "First")
-    @first = git_in(@source, "rev-parse", "HEAD").strip
-    git_in(@source, "tag", "-a", "v1", "-m", "Version one")
-    git_in(@directory, "clone", "-q", "--bare", @source, @remote)
-    git_in(@local, "init", "-q", "-b", "main")
+    @first = fixture(@directory) do
+      git_in(@source, "init", "-q", "-b", "main")
+      git_in(@source, "config", "user.name", "Fixture")
+      git_in(@source, "config", "user.email", "fixture@example.invalid")
+      write_source("file.txt", "first\n")
+      git_in(@source, "add", ".")
+      git_in(@source, "commit", "-qm", "First")
+      first = git_in(@source, "rev-parse", "HEAD").strip
+      git_in(@source, "tag", "-a", "v1", "-m", "Version one")
+      git_in(@directory, "clone", "-q", "--bare", @source, @remote)
+      git_in(@local, "init", "-q", "-b", "main")
+      first
+    end
     @repository = Thuban::Repository.new(@local)
     @server = GitHTTPFixture.new(@directory)
   end

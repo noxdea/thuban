@@ -5,14 +5,16 @@ require_relative "test_helper"
 class ConflictResolutionTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-conflicts-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    git("config", "core.autocrlf", "false")
-    write("alpha.txt", "alpha base\n")
-    write("beta.txt", "beta base\n")
-    git("add", ".")
-    git("commit", "-qm", "Initial")
+    fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      git("config", "core.autocrlf", "false")
+      write("alpha.txt", "alpha base\n")
+      write("beta.txt", "beta base\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial")
+    end
     @repository = Thuban::Repository.new(@directory)
   end
 

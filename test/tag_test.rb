@@ -5,10 +5,12 @@ require_relative "test_helper"
 class TagTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-tag-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    2.times { |number| git("commit", "-q", "--allow-empty", "-m", "Commit #{number}") }
+    fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      2.times { |number| git("commit", "-q", "--allow-empty", "-m", "Commit #{number}") }
+    end
     @repository = Thuban::Repository.new(@directory)
     @tagger = Thuban::Signature.new(name: "Tagger", email: "tagger@example.invalid", time: 1_700_000_000, offset: "+0900")
   end

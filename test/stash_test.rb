@@ -5,15 +5,17 @@ require_relative "test_helper"
 class StashTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-stash-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    git("config", "core.autocrlf", "false")
-    write("staged.txt", "old staged\n")
-    write("worktree.txt", "old worktree\n")
-    git("add", ".")
-    git("commit", "-qm", "Initial files")
-    @head = git("rev-parse", "HEAD").strip
+    @head = fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      git("config", "core.autocrlf", "false")
+      write("staged.txt", "old staged\n")
+      write("worktree.txt", "old worktree\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial files")
+      git("rev-parse", "HEAD").strip
+    end
     @repository = Thuban::Repository.new(@directory)
   end
 

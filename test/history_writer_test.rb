@@ -5,24 +5,27 @@ require_relative "test_helper"
 class HistoryWriterTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-history-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    git("config", "core.autocrlf", "false")
-    write("shared.txt", "first\nmiddle\nlast\n")
-    write("main.txt", "one\n")
-    git("add", ".")
-    git("commit", "-qm", "Initial")
-    @base = git("rev-parse", "HEAD").strip
-    git("checkout", "-qb", "topic")
-    write("topic.txt", "topic\n")
-    git("add", ".")
-    git("commit", "-qm", "Topic change", env: {"GIT_AUTHOR_NAME" => "Topic Author", "GIT_AUTHOR_EMAIL" => "topic@example.invalid"})
-    @topic = git("rev-parse", "HEAD").strip
-    git("checkout", "-q", "main")
-    write("main.txt", "two\n")
-    git("commit", "-qam", "Main change")
-    @main = git("rev-parse", "HEAD").strip
+    @base, @topic, @main = fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      git("config", "core.autocrlf", "false")
+      write("shared.txt", "first\nmiddle\nlast\n")
+      write("main.txt", "one\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial")
+      base = git("rev-parse", "HEAD").strip
+      git("checkout", "-qb", "topic")
+      write("topic.txt", "topic\n")
+      git("add", ".")
+      git("commit", "-qm", "Topic change", env: {"GIT_AUTHOR_NAME" => "Topic Author", "GIT_AUTHOR_EMAIL" => "topic@example.invalid"})
+      topic = git("rev-parse", "HEAD").strip
+      git("checkout", "-q", "main")
+      write("main.txt", "two\n")
+      git("commit", "-qam", "Main change")
+      main = git("rev-parse", "HEAD").strip
+      [base, topic, main]
+    end
     @repository = Thuban::Repository.new(@directory)
   end
 

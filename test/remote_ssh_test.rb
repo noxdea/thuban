@@ -14,15 +14,18 @@ class RemoteSSHTest < Minitest::Test
     @local = File.join(@directory, "local")
     @log = File.join(@directory, "ssh.log")
     @fake_ssh = File.join(@directory, "fake_ssh.rb")
-    git_in(@source, "init", "-q", "-b", "main")
-    git_in(@source, "config", "user.name", "Fixture")
-    git_in(@source, "config", "user.email", "fixture@example.invalid")
-    File.binwrite(File.join(@source, "file.txt"), "through ssh\n")
-    git_in(@source, "add", ".")
-    git_in(@source, "commit", "-qm", "SSH fixture")
-    @head = git_in(@source, "rev-parse", "HEAD").strip
-    git_in(@directory, "clone", "-q", "--bare", @source, @remote)
-    git_in(@local, "init", "-q", "-b", "main")
+    @head = fixture(@directory) do
+      git_in(@source, "init", "-q", "-b", "main")
+      git_in(@source, "config", "user.name", "Fixture")
+      git_in(@source, "config", "user.email", "fixture@example.invalid")
+      File.binwrite(File.join(@source, "file.txt"), "through ssh\n")
+      git_in(@source, "add", ".")
+      git_in(@source, "commit", "-qm", "SSH fixture")
+      head = git_in(@source, "rev-parse", "HEAD").strip
+      git_in(@directory, "clone", "-q", "--bare", @source, @remote)
+      git_in(@local, "init", "-q", "-b", "main")
+      head
+    end
     @repository = Thuban::Repository.new(@local)
     write_fake_ssh
     @previous_log = ENV["THUBAN_SSH_LOG"]

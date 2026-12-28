@@ -5,12 +5,14 @@ require_relative "test_helper"
 class CommitWriterTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("thuban-commit-")
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "Fixture Author")
-    git("config", "user.email", "fixture@example.invalid")
-    File.binwrite(File.join(@directory, "file.txt"), "initial\n")
-    git("add", ".")
-    git("commit", "-qm", "Initial")
+    fixture(@directory) do
+      git("init", "-q", "-b", "main")
+      git("config", "user.name", "Fixture Author")
+      git("config", "user.email", "fixture@example.invalid")
+      File.binwrite(File.join(@directory, "file.txt"), "initial\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial")
+    end
     @repository = Thuban::Repository.new(@directory)
     @initial = @repository.head
     @signature = Thuban::Signature.new(name: "Writer", email: "writer@example.invalid", time: 1_700_000_000, offset: "+0900")
