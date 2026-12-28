@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 - 2026-12-28
 
 - Write only the files that differ in `Repository#checkout`, which switches branches about 10 times as fast in a repository of 3,000 files and leaves the other files' modification times alone
 - Keep local edits, staged or not, in files that both branches share, and name the files that would be overwritten otherwise
